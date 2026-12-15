@@ -53,6 +53,13 @@ extraResources:
       - iconTemplate.png
       - iconTemplate@2x.png
       - tray.ico
+  # The repo map's parser runtime and grammars (Step 59), copied here by
+  # `build.mjs`. Unpacked for the tray icons' reason: the daemon `readFile`s
+  # them, and an asar is where that works mostly.
+  - from: dist/grammars
+    to: grammars
+    filter:
+      - "*.wasm"
 
 asar: true
 # No native modules anywhere in the tree — `ws`'s two optional speedups are
@@ -69,9 +76,11 @@ mac:
     - target: zip
       arch: [arm64, x64]
   # Unsigned, and honest about it. `identity: null` stops electron-builder
-  # picking up whatever certificate happens to be in the keychain, so a local
-  # build and a CI build produce the same thing. Step 26 is where this changes.
+  # picking up whatever certificate happens to be in the keychain, so the
+  # default stays unsigned. Opt-in signed CI uses electron-builder.release.mjs, requiring
+  # a Developer ID identity and notarization credentials before packaging.
   identity: null
+  notarize: false
 
 dmg:
   # The window a stranger sees first. Nothing clever: the app, and the folder
@@ -102,5 +111,6 @@ nsis:
   createDesktopShortcut: false
   createStartMenuShortcut: true
 
-# Releases are published by a human pushing a tag, never by a build.
+# GitHub Actions owns release creation after packaging, so electron-builder
+# only writes local artifacts and never publishes by itself.
 publish: null

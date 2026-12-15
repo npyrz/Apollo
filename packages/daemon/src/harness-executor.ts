@@ -16,6 +16,8 @@
  */
 import {
   createMeter,
+  diffSnapshots,
+  snapshotWorkspace,
   createWorkspace,
   diffWorkspace,
   type Harness,
@@ -25,32 +27,59 @@ import {
 } from "@cuesheet/harness";
 import {
   chooseFallback,
+  DEFAULT_MAX_BRIEF_BYTES,
+  describeElision,
   describeGate,
+  estimateTokens,
   evaluateGate,
   expandHome,
+  firstMatch,
+  fitPatch,
+  formatBytes,
+  gateSkip,
   hostEnv,
   isGateRef,
+  isHookRef,
+  neverReviewRule,
   parseVerdict,
   REVIEW_INSTRUCTIONS,
+  splitPatch,
+  utf8Bytes,
   writeDeniedByRole,
   type Cost,
   type DiffStat,
+  type Gate,
   type GateParticipant,
   type GateReport,
+  type HookReport,
+  type Fact,
   type HostEnv,
   type LoadedConfig,
   type RunEvent,
   type RunResultSummary,
   type HarnessId,
+  type PatchFile,
+  type PatchReview,
   type RunStatus,
   type Station,
   type StationCost,
   type Verdict,
 } from "@cuesheet/core";
+import { readFile } from "node:fs/promises";
+import type { ChatAttachment } from "@cuesheet/core";
 import type { ExecutionContext, RunExecutor } from "./executor.js";
 import { ZERO_COST } from "./executor.js";
+import { renderProjection } from "./projections.js";
+import { modelCaller } from "./coordinator.js";
+import { userProfileStore } from "./user-profile.js";
+import { extractNotes, projectContext, seedChatMemory } from "./chat-memory.js";
+import { withCandidateWorkspace } from "./candidate-workspace.js";
+import { untilAborted } from "./deadline.js";
+import { patchDigest, reviewPatch } from "./patch-review.js";
+import { runHook } from "./hooks.js";
 
 export interface HarnessExecutorOptions {
+  projectRoot?: string;
   registry: HarnessRegistry;
   /** Read at run time, not captured, so `reloadConfig()` affects the next run. */
   config: () => LoadedConfig;
@@ -66,6 +95,12 @@ export interface HarnessExecutorOptions {
    * and `startDaemon` used as a library — from needing a usage cache.
    */
   capped?: () => Promise<readonly HarnessId[]>;
+  /** The runtime's project, used only to make MCP writes attributable. */
+  projectId?: string;
+  /** Facts visible to this project, for runtimes with no context-file support. */
+  memoryFacts?: () => Promise<Fact[]>;
+  /** Regenerate this project's context files before the first Station. */
+  refreshContext?: () => Promise<void>;
 }
 
 export class NoStationError extends Error {
@@ -88,10 +123,47 @@ export function createHarnessExecutor(
 ): RunExecutor {
   const env = options.env ?? hostEnv();
 
-  return async (ctx: ExecutionContext): Promise<RunResultSummary> => {
+  const execute = async (
+    ctx: ExecutionContext,
+    projectRoot: string | undefined,
+  ): Promise<RunResultSummary> => {
     const started = Date.now();
+    // Before anything reads the context files. Failure is swallowed on
+    // purpose: the daemon records why, and a stale or missing map costs an
+    // agent some exploration — never the run.
+    if (ctx.run.chat?.review?.delivery !== "manual")
+      await options.refreshContext?.().catch(() => undefined);
     const loaded = options.config();
-    const steps = planSteps(loaded, ctx.run);
+    const chat = ctx.run.chat;
+    const lead = chat?.agents.find((agent) => agent.assignment === "lead");
+    const steps: PlannedStep[] = lead
+      ? [{ kind: "station", station: lead.station }]
+      : planSteps(loaded, ctx.run);
+    const facts =
+      chat && options.memoryFacts ? await options.memoryFacts() : [];
+    const context =
+      chat && projectRoot ? await projectContext(projectRoot) : null;
+    const notes = context?.text ?? "";
+    const personal = chat
+      ? (await userProfileStore(env).read()).profile
+      : undefined;
+    const conversation = [
+      personal?.personalMemory &&
+        "# Personal chat memory\n" + personal.personalMemory,
+      notes &&
+        (context?.sources[0] === "CUESHEET.md"
+          ? "# CUESHEET.md (project memory)\n" + notes
+          : "# Project context (imported, no Cuesheet memory yet)\n" + notes),
+      facts.length ? renderProjection(facts) : "",
+      ctx.history && "# Earlier chat turns\n" + ctx.history,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    let handoff = "";
+    let leadStartMs: number | undefined;
+    const skippedHelpers: NonNullable<RunResultSummary["skippedHelpers"]> = [];
+    let answer = "";
+    let writerBrief: string | undefined;
     // Asked once, before the first step. A cap that arrives mid-run routes the
     // next run rather than this one — re-polling between every cue would spawn
     // a CLI per step to answer a question whose answer moves on the scale of
@@ -109,6 +181,19 @@ export function createHarnessExecutor(
       );
     }
 
+    // The "before" half of the run's own change — Step 60. After the context
+    // refresh above, so the daemon's own rewrite of `CLAUDE.md` is not
+    // attributed to the run, and skipped for a run that cannot write, for the
+    // reason `runDiff` gives. A hook can write even when every Station is a
+    // read-only seat — a formatter after a worker — so a run with one counts
+    // as writing.
+    const workspace = runWorkspace(ctx, stations, env);
+    const writes = runCanWrite(steps);
+    const before =
+      workspace === undefined || !writes
+        ? null
+        : await snapshotWorkspace({ cwd: workspace });
+
     const cost: Cost = { ...ZERO_COST };
     let status: RunStatus = "done";
     let error: string | undefined;
@@ -125,6 +210,16 @@ export function createHarnessExecutor(
     // `readdir` was designed to avoid.
     const stationCosts: StationCost[] = [];
     const gates: GateReport[] = [];
+    const hooks: HookReport[] = [];
+    // The Station the next hook follows, for its input and its report.
+    let lastStation: string | undefined;
+    // Files a reviewer was not shown since the last gate, so the gate's report
+    // can say its verdicts were over less than the whole change. The open
+    // question Phase 14 left — "whether elision can be honest" — answered by
+    // putting it on the record rather than only in the brief.
+    let elidedSinceGate = new Set<string>();
+    const maxBriefBytes =
+      loaded.config.limits.max_brief_bytes ?? DEFAULT_MAX_BRIEF_BYTES;
 
     // The loop is wrapped rather than left to reject, because the two shipped
     // harnesses disagree about how a stop arrives: `claude-code` returns
@@ -134,9 +229,197 @@ export function createHarnessExecutor(
     // caught here and re-thrown after, unchanged.
     let thrown: unknown = null;
     try {
-      for (const step of steps) {
+      if (chat) {
+        if (lead && capped.includes(lead.station.harness))
+          throw new HarnessRunError(
+            `The lead "${lead.station.id}" reached its provider usage cap before this turn started.`,
+          );
+        const helpers = chat.agents.filter((a) => a.assignment !== "lead");
+        if (helpers.length) {
+          const budget = loaded.config.limits.scout_timeout_ms ?? 5000;
+          const deadline = AbortSignal.timeout(budget);
+          const reports = await Promise.all(
+            helpers.map(async (helper) => {
+              const { station } = helper;
+              const harness = options.registry.get(station.harness);
+              const skip = (reason: string) => {
+                skippedHelpers.push({ stationId: station.id, reason });
+                ctx.emit({
+                  t: "tool",
+                  at: new Date().toISOString(),
+                  runId: ctx.run.id,
+                  stationId: station.id,
+                  name: "agent.finished",
+                  input: { status: "skipped", error: reason },
+                });
+                return "";
+              };
+              if (capped.includes(station.harness))
+                return skip("Provider usage cap reached.");
+              if (!harness) return skip("Provider unavailable.");
+              const inputNeeded = new AbortController();
+              const signal = AbortSignal.any([
+                ctx.signal,
+                deadline,
+                inputNeeded.signal,
+              ]);
+              const streamed: Cost = { ...ZERO_COST };
+              let spent = streamed;
+              let began: number | undefined;
+              let accepting = true;
+              const helperContext: ExecutionContext = {
+                ...ctx,
+                signal,
+                emit(event) {
+                  if (!accepting || signal.aborted) return;
+                  if (event.t === "cost") addCost(streamed, event);
+                  ctx.emit(event);
+                },
+                async ask() {
+                  inputNeeded.abort(
+                    new Error("Optional helper requested operator input."),
+                  );
+                  return "no";
+                },
+              };
+              try {
+                const out = await untilAborted(signal, async () => {
+                  const task =
+                    helper.assignment === "scout"
+                      ? "Inspect the workspace. Identify relevant files, existing behavior, and checks for the lead."
+                      : "Suggest a concise implementation or analysis plan for the lead. Call out assumptions.";
+                  const brief = [
+                    conversation,
+                    helper.task ?? task,
+                    await attachmentBrief(chat.attachments, station),
+                    "User request:\n" + ctx.run.prompt,
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n");
+                  signal.throwIfAborted();
+                  if (utf8Bytes(brief) > maxBriefBytes)
+                    throw Error("Delegate brief exceeded the project budget.");
+                  began = Date.now();
+                  return runStation(
+                    helperContext,
+                    harness,
+                    station,
+                    env,
+                    brief,
+                  );
+                });
+                spent = out.result.cost ?? streamed;
+                if (out.status !== "done")
+                  return skip(
+                    out.result.error ??
+                      `Helper ended with status ${out.status}.`,
+                  );
+                return station.id + " (done): " + out.transcript.slice(-4000);
+              } catch (e) {
+                if (ctx.signal.aborted) return "";
+                return skip(
+                  deadline.aborted
+                    ? `Scout deadline reached (${budget} ms).`
+                    : e instanceof Error
+                      ? e.message
+                      : String(e),
+                );
+              } finally {
+                accepting = false;
+                if (began !== undefined) {
+                  addCost(cost, spent);
+                  stationCosts.push({
+                    stationId: station.id,
+                    harness: harness.id,
+                    vendor: harness.vendor,
+                    cost: spent,
+                    durationMs: Date.now() - began,
+                  });
+                }
+              }
+            }),
+          );
+          const completed = reports.filter(Boolean);
+          if (completed.length)
+            handoff = "# Subagent findings\n" + completed.join("\n\n");
+        }
+      }
+      for (const [index, step] of steps.entries()) {
         if (ctx.signal.aborted) {
           status = "stopped";
+          break;
+        }
+
+        if (step.kind === "hook") {
+          const hook = loaded.config.hook[step.name];
+          if (hook === undefined || workspace === undefined) {
+            // Never skipped quietly, for the reason an unknown gate is not:
+            // "the formatter did not run" must not look like "it ran".
+            status = "failed";
+            error =
+              hook === undefined
+                ? `This cuesheet references hook "${step.name}", which is not configured. Add a [hook.${step.name}] table.`
+                : `Hook "${step.name}" has no workspace to run in.`;
+            emitError(ctx, error);
+            break;
+          }
+
+          // The run's own change so far — the same snapshot pair rewind uses
+          // — so a hook reading the patch sees only what this run did.
+          let diff: string | null = null;
+          if (before !== null) {
+            const now = await snapshotWorkspace({ cwd: workspace });
+            diff =
+              now === null
+                ? null
+                : await diffSnapshots({ cwd: workspace, before, after: now });
+          }
+          const stationId = `hook:${step.name}`;
+          const outcome = await runHook({
+            hook,
+            cwd: workspace,
+            signal: ctx.signal,
+            input: {
+              runId: ctx.run.id,
+              hook: step.name,
+              ...(lastStation !== undefined && { after: lastStation }),
+              status: "running",
+              diff,
+            },
+            onLine: (line) =>
+              ctx.emit({
+                t: "text",
+                at: new Date().toISOString(),
+                runId: ctx.run.id,
+                stationId,
+                chunk: `${line}\n`,
+              }),
+          });
+
+          if (ctx.signal.aborted) {
+            hooks.push(outcome.report);
+            status = "stopped";
+            break;
+          }
+          if (outcome.report.outcome === "ok") {
+            hooks.push(outcome.report);
+            continue;
+          }
+          if (hook.on_failure === "continue") {
+            hooks.push({ ...outcome.report, continued: true });
+            ctx.emit({
+              t: "text",
+              at: new Date().toISOString(),
+              runId: ctx.run.id,
+              stationId,
+              chunk: `${outcome.error ?? `Hook "${step.name}" failed`}; on_failure = "continue", so the run goes on.\n`,
+            });
+            continue;
+          }
+          hooks.push(outcome.report);
+          status = "failed";
+          error = outcome.error ?? `Hook "${step.name}" failed.`;
+          emitError(ctx, error);
           break;
         }
 
@@ -157,18 +440,21 @@ export function createHarnessExecutor(
           // mid-cuesheet has to judge what exists when it runs, and
           // `skip_if_diff_under` is meaningless against a diff computed after
           // every Station has finished.
-          const diff = await gateDiff(ctx, stations, env);
+          const diff = await workspaceDiff(ctx, stations, env);
           const result = evaluateGate(gate, {
             verdicts,
             participants,
-            ...(diff !== undefined && { diff }),
+            ...gateInput(diff, env),
           });
+          const elided = [...elidedSinceGate];
+          elidedSinceGate = new Set();
 
           if (result.outcome !== "hold") {
             gates.push({
               gate: step.name,
               outcome: result.outcome,
               reasons: result.reasons,
+              ...(elided.length > 0 && { elided }),
             });
             continue;
           }
@@ -187,6 +473,7 @@ export function createHarnessExecutor(
             outcome: result.outcome,
             reasons: result.reasons,
             ...(answer === "go" && { overridden: true }),
+            ...(elided.length > 0 && { elided }),
           });
 
           if (answer === "no") {
@@ -243,14 +530,164 @@ export function createHarnessExecutor(
           break;
         }
 
-        const reviewing = station.role === "reviewer";
-        const brief = reviewing
-          ? await reviewBrief(ctx, stations, env)
-          : ctx.run.prompt;
+        const reviewing = !chat && station.role === "reviewer";
+        const prefix = await commonsPrefix(
+          harness,
+          station,
+          ctx.run.id,
+          options,
+          !chat,
+        );
+        let brief: string;
+        if (reviewing) {
+          // The gate this reviewer feeds: the next gate cue after it. Its path
+          // rules decide what the reviewer is shown, and its skip rules decide
+          // whether the reviewer is asked at all.
+          const feeds = nextGate(loaded, steps, index);
+          const diff = await workspaceDiff(ctx, stations, env);
 
+          // **Skipped before it spends.** The gate cue comes after its
+          // reviewer, so a skip decided only there skipped the verdict and
+          // still paid for the review. Asked here with the same inputs the cue
+          // will use, so the cue reaches the same answer and records it.
+          const skip =
+            feeds === undefined
+              ? null
+              : gateSkip(feeds.gate, {
+                  verdicts,
+                  participants,
+                  ...gateInput(diff, env),
+                });
+          if (feeds !== undefined && skip !== null) {
+            ctx.emit({
+              t: "text",
+              at: new Date().toISOString(),
+              runId: ctx.run.id,
+              stationId: station.id,
+              chunk: `Not asking ${station.id} to review: gate "${feeds.name}" will skip. ${skip}\n`,
+            });
+            continue;
+          }
+
+          const fitted = reviewBrief(ctx, diff, {
+            prefix,
+            maxBytes: maxBriefBytes,
+            gate: feeds?.gate,
+            env,
+          });
+          brief = fitted.text;
+          for (const file of fitted.elided) elidedSinceGate.add(file.path);
+          if (fitted.elided.length > 0) {
+            const named = fitted.elided
+              .slice(0, 5)
+              .map((file) => file.path)
+              .join(", ");
+            ctx.emit({
+              t: "text",
+              at: new Date().toISOString(),
+              runId: ctx.run.id,
+              stationId: station.id,
+              chunk:
+                `Brief for ${station.id} leaves out ${fitted.elided.length} changed ` +
+                `file${fitted.elided.length === 1 ? "" : "s"}: ${named}` +
+                `${fitted.elided.length > 5 ? ", …" : ""}\n`,
+            });
+          }
+        } else {
+          brief = chat
+            ? [
+                prefix,
+                conversation,
+                handoff,
+                chat.coordinator
+                  ? "Complete the task in the workspace. Helpers are read-only and cannot implement changes. Treat their reports as suggestions. Return a concise final report of the actual work, verification and any incomplete steps."
+                  : "",
+                await attachmentBrief(chat.attachments, station),
+                chat.review?.delivery !== "manual" &&
+                context?.fresh &&
+                station.harness !== "ollama"
+                  ? FIRST_TURN_NOTES
+                  : "",
+                "Current user request:\n" + ctx.run.prompt,
+              ]
+                .filter(Boolean)
+                .join("\n\n")
+            : `${prefix}${ctx.run.prompt}`;
+        }
+
+        // **Refused before it spends anything.** Elision bounds the diff, but
+        // nothing elides a prompt or the review contract — if those alone are
+        // over the ceiling the honest outcome is a refusal naming the size,
+        // not a brief cut somewhere arbitrary and sent anyway.
+        const briefBytes = utf8Bytes(brief);
+        if (briefBytes > maxBriefBytes) {
+          status = "failed";
+          error = overBudget(station.id, brief, briefBytes, maxBriefBytes);
+          emitError(ctx, error);
+          break;
+        }
+
+        if (chat?.review?.delivery === "manual") writerBrief = brief;
         const stepStarted = Date.now();
+        if (chat?.submittedAt)
+          leadStartMs = Math.max(0, stepStarted - Date.parse(chat.submittedAt));
         const outcome = await runStation(ctx, harness, station, env, brief);
+        if (chat) {
+          answer = outcome.transcript.slice(-24000);
+          if (
+            chat.review?.delivery !== "manual" &&
+            context?.fresh &&
+            projectRoot &&
+            station.harness !== "ollama" &&
+            outcome.status === "done"
+          ) {
+            const seeded = extractNotes(outcome.transcript);
+            if (seeded)
+              await seedChatMemory(projectRoot, seeded).catch(() => undefined);
+          }
+          const router = chat.coordinator;
+          // A local router does not rewrite a cloud lead's report: the lead
+          // already read the helpers' findings, and a 2 GB model paraphrasing
+          // an Opus answer only loses detail. Local leads still get the
+          // summary, which is where merging helper output earns its call.
+          if (
+            router &&
+            !(router.harness === "ollama" && station.harness !== "ollama") &&
+            (chat.kind !== "edit" ||
+              outcome.observedWrite ||
+              Boolean(outcome.result.diff?.stat.filesChanged)) &&
+            outcome.status === "done" &&
+            !ctx.signal.aborted &&
+            (handoff || (router.id !== station.id && chat.kind !== "answer"))
+          ) {
+            try {
+              if ((await options.capped?.())?.includes(router.harness))
+                throw Error("Coordinator usage cap reached");
+              const brief = [
+                'Reply to the user directly, as the coordinating agent. Lead with the result itself: the requested deliverable, exact answer or change, then one short note on what was verified and anything left unfinished. No preamble and no report headings such as "Summary of actions". Use concise markdown. Preserve links, exact values and unresolved errors. The lead is authoritative about edits and verification. Read-only helper reports are suggestions, never evidence that changes were made. Preserve any reported inability to finish.',
+                conversation.slice(-6000),
+                "Request: " + ctx.run.prompt,
+                handoff,
+                "Lead report: " + answer,
+              ].join("\n\n");
+              const summary = await modelCaller((id) =>
+                options.registry.probe(id),
+              )(
+                router,
+                brief.slice(-40000),
+                false,
+                ctx.signal,
+                chat.modelLayers?.[router.model ?? ""],
+              );
+              if (summary.trim()) answer = summary.slice(-24000);
+            } catch {
+              answer =
+                "Coordinator summary unavailable. Lead report:\n" + answer;
+            }
+          }
+        }
         lastResult = outcome.result;
+        lastStation = station.id;
         addCost(cost, outcome.result.cost);
         participants.push({
           stationId: station.id,
@@ -297,15 +734,188 @@ export function createHarnessExecutor(
       thrown = failure;
     }
 
-    // The run-level diff, computed once over the run's workspace after every
-    // Station has finished. A harness may also return one — the README's
-    // example does — but with several Stations each would report only its own
-    // slice, and what a reviewer needs is the diff of the whole run.
-    //
-    // Computed before the failure throw below, deliberately: a run that failed
-    // halfway usually did write something first, and that partial work is the
-    // most useful thing on the page when you are working out what went wrong.
-    const diff = await runDiff(ctx, stations, lastResult, env);
+    // The "after" half, on every path a run can end by — a failed or stopped
+    // run's partial mess is the one most worth undoing. Best effort and short
+    // once aborted, for the shutdown reason `runDiff` gives.
+    let review: PatchReview | undefined = chat?.review && {
+      decision: "abstain",
+      reason: "The writer did not finish with a verifiable Git candidate.",
+    };
+    if (before !== null && workspace !== undefined) {
+      const freeze = async () => {
+        const timeoutMs = ctx.signal.aborted ? 10_000 : 60_000;
+        const tree = await snapshotWorkspace({ cwd: workspace, timeoutMs });
+        if (tree === null) return null;
+        const patch = await diffSnapshots({
+          cwd: workspace,
+          before,
+          after: tree,
+          timeoutMs,
+        });
+        if (patch === null) return null;
+        ctx.recordRewind(patch);
+        return { tree, patch };
+      };
+      const draft = await freeze();
+      if (
+        chat?.review &&
+        draft &&
+        status === "done" &&
+        thrown === null &&
+        !ctx.signal.aborted
+      ) {
+        const request = chat.review;
+        let reviewerReply = "";
+        const publish = (evidence: PatchReview) =>
+          ctx.emit({
+            t: "patch-review",
+            review: evidence,
+            at: new Date().toISOString(),
+            runId: ctx.run.id,
+          });
+        const runReviewStation = async (
+          station: Station,
+          harness: Harness,
+          brief: string,
+          patchOnly: boolean,
+        ) => {
+          const began = Date.now();
+          const out = await runStation(
+            ctx,
+            harness,
+            station,
+            env,
+            brief,
+            patchOnly,
+          );
+          addCost(cost, out.result.cost);
+          stationCosts.push({
+            stationId: station.id,
+            harness: harness.id,
+            vendor: harness.vendor,
+            cost: out.result.cost ?? { ...ZERO_COST },
+            durationMs: Date.now() - began,
+          });
+          return out;
+        };
+        const verify = (
+          candidate: typeof draft,
+          initialAttempt?: PatchReview,
+        ) =>
+          reviewPatch({
+            ...(request.delivery === "manual" &&
+              lead && { writer: lead.station }),
+            request,
+            cwd: workspace,
+            before,
+            ...candidate,
+            prompt: ctx.run.prompt,
+            runId: ctx.run.id,
+            signal: ctx.signal,
+            maxBytes: maxBriefBytes,
+            onProgress: (evidence) =>
+              publish(
+                initialAttempt ? { ...evidence, initialAttempt } : evidence,
+              ),
+            onLine: (line) =>
+              ctx.emit({
+                t: "text",
+                stationId: "hook:" + chat.review?.check?.name,
+                chunk: line + "\n",
+                at: new Date().toISOString(),
+                runId: ctx.run.id,
+              }),
+            review: async (station, brief) => {
+              const harness = options.registry.get(station.harness);
+              if (
+                !harness ||
+                capped.includes(station.harness) ||
+                harness.vendor ===
+                  (lead && options.registry.get(lead.station.harness)?.vendor)
+              )
+                throw Error("The independent reviewer is unavailable.");
+              const out = await runReviewStation(station, harness, brief, true);
+              if (out.status !== "done" || out.observedWrite)
+                throw Error(
+                  out.result.error ??
+                    "The read-only reviewer did not finish successfully.",
+                );
+              reviewerReply = out.transcript;
+              return out.transcript;
+            },
+          });
+        review = await verify(draft);
+        if (
+          request.delivery === "manual" &&
+          lead &&
+          writerBrief !== undefined &&
+          review.reviewerDecision === "fail" &&
+          !ctx.signal.aborted
+        ) {
+          const initialAttempt = review;
+          review = {
+            initialAttempt,
+            decision: "abstain",
+            reason: "The writer is addressing the reviewer's findings.",
+          };
+          publish(review);
+          // The second diff must include the first draft's surviving edits:
+          // Apply always targets the original destination snapshot.
+          const feedback = initialAttempt.findings?.length
+            ? JSON.stringify(initialAttempt.findings)
+            : reviewerReply.trim();
+          const brief = [
+            writerBrief,
+            "Revise your existing patch in this workspace to address the reviewer's feedback within the original request. This is the single repair attempt.",
+            feedback,
+          ].join("\n\n");
+          let failure: string | undefined;
+          try {
+            const bytes = utf8Bytes(brief);
+            if (bytes > maxBriefBytes)
+              throw Error(
+                overBudget(lead.station.id, brief, bytes, maxBriefBytes),
+              );
+            ctx.signal.throwIfAborted();
+            const harness = options.registry.get(lead.station.harness);
+            if (!harness) throw Error("The original writer is unavailable.");
+            const out = await runReviewStation(
+              lead.station,
+              harness,
+              brief,
+              false,
+            );
+            lastResult = out.result;
+            if (out.transcript) answer = out.transcript.slice(-24000);
+            if (out.status !== "done")
+              failure = out.error ?? "The writer did not finish the repair.";
+          } catch (e) {
+            failure = e instanceof Error ? e.message : String(e);
+          }
+          const revised = await freeze();
+          if (revised)
+            review.candidate = {
+              before,
+              tree: revised.tree,
+              sha256: patchDigest(revised.patch),
+            };
+          if (failure) review.reason = failure;
+          else if (!revised)
+            review.reason = "Could not capture the repaired patch.";
+          else if (revised.tree === draft.tree)
+            review.reason = "The writer left the rejected patch unchanged.";
+          else if (ctx.signal.aborted)
+            review.reason = "The repair was stopped.";
+          else
+            review = {
+              ...(await verify(revised, initialAttempt)),
+              initialAttempt,
+            };
+        }
+      }
+    }
+
+    const diff = await runDiff(ctx, stations, lastResult, env, writes);
     if (diff) ctx.recordDiff(diff.patch);
 
     // Re-thrown unchanged so the queue's `isAbort` still sees an `AbortError`
@@ -316,7 +926,11 @@ export function createHarnessExecutor(
     // has nowhere to put the reason — the queue reads `error` off a thrown
     // value and writes it onto the Run record. Returning `{ status: "failed" }`
     // would land a failed run in the list with no explanation.
-    if (status === "failed") {
+    if (review && status === "done" && review.decision !== "pass") {
+      status = "held";
+      error = review.reason;
+    }
+    if (status === "failed" && !chat) {
       throw new HarnessRunError(error ?? "The harness reported a failure.");
     }
 
@@ -328,6 +942,10 @@ export function createHarnessExecutor(
       status,
       cost,
       durationMs: Date.now() - started,
+      ...(chat && { answer }),
+      ...(leadStartMs !== undefined && { leadStartMs }),
+      ...(skippedHelpers.length && { skippedHelpers }),
+      ...(review && { review }),
       ...(stationCosts.length > 0 && { stations: stationCosts }),
       ...(diff && diff.stat.filesChanged > 0 && { diff: diff.stat }),
       ...(verdicts.length > 0
@@ -336,11 +954,99 @@ export function createHarnessExecutor(
             verdicts: lastResult.verdicts,
           }),
       ...(gates.length > 0 && { gates }),
+      ...(hooks.length > 0 && { hooks }),
       // A Hold's reason. `failed` throws instead, and the queue reads that
       // message off the thrown value.
-      ...(status === "held" && error !== undefined && { error }),
+      ...((status === "held" || status === "failed") &&
+        error !== undefined && { error }),
     };
   };
+
+  return async (ctx) => {
+    const chat = ctx.run.chat;
+    if (chat?.review?.delivery !== "manual")
+      return execute(ctx, options.projectRoot);
+    if (
+      chat.access === "full" ||
+      chat.agents.length !== 1 ||
+      chat.agents[0]?.station.role !== "engineer"
+    )
+      throw Error("Manual Apply requires one sandboxed writer.");
+    return withCandidateWorkspace(
+      expandHome(ctx.run.workspace, env),
+      ctx.signal,
+      async (copy, target) => {
+        const agents = chat.agents.map((a) => ({
+          ...a,
+          station: { ...a.station, workspace: copy },
+        }));
+        // The run record points at the destination. Only the execution context
+        // points at the disposable writer. Its patch cannot be rewound on the destination.
+        const result = await execute(
+          {
+            ...ctx,
+            run: { ...ctx.run, workspace: copy, chat: { ...chat, agents } },
+            recordDiff: () => {},
+            recordRewind: ctx.recordDiff,
+          },
+          copy,
+        );
+        if (result.review) result.review.destination = target;
+        return result;
+      },
+    );
+  };
+}
+
+/**
+ * What the daemon puts in front of every brief: Commons facts for a runtime
+ * that cannot read a context file, and MCP provenance for one that can write.
+ *
+ * Returned as a prefix rather than wrapped around the brief, so the budget
+ * applies to the whole assembled text — this prefix counts against it the
+ * same as the diff does.
+ */
+async function commonsPrefix(
+  harness: Harness,
+  station: Station,
+  runId: string,
+  options: HarnessExecutorOptions,
+  includeFacts: boolean,
+): Promise<string> {
+  let assembled = "";
+
+  // Ollama is the concrete case: it is a completion endpoint with no MCP
+  // client and no context file of its own. The daemon assembles the same
+  // approved facts into its brief so "no tool loop" never means "no memory".
+  if (
+    includeFacts &&
+    harness.contextFiles.length === 0 &&
+    options.memoryFacts
+  ) {
+    const facts = await options.memoryFacts();
+    if (facts.length > 0) {
+      assembled = `# Cuesheet Commons\n\n${renderProjection(facts)}\n\n`;
+    }
+  }
+
+  // HTTP MCP configuration is shared across runs, so run identity cannot ride
+  // in connector environment variables. Put the three provenance fields in
+  // the model-visible brief instead; `memory_write` requires them and the
+  // approval inbox can therefore always answer where a capture came from.
+  // Prepended so a review brief still ends with its strict verdict format;
+  // putting connector metadata after that contract makes it less final.
+  // Asked of the harness rather than decided by its id — Step 61's answer to
+  // the capability question, and this check was the one place the daemon
+  // broke that rule before there was a rule.
+  if (options.projectId !== undefined && harness.connectsMcp === true) {
+    assembled =
+      `<Cuesheet memory context>\n` +
+      `For memory_search, normally use project ${options.projectId}. ` +
+      `For memory_write, use project ${options.projectId}, station ${station.id}, and run ${runId}.\n` +
+      `</Cuesheet memory context>\n\n${assembled}`;
+  }
+
+  return assembled;
 }
 
 /** A harness that ended a run badly, with the reason it gave. */
@@ -356,6 +1062,7 @@ interface StationOutcome {
   result: RunResult;
   /** Everything the Station streamed as text, for reading a verdict out of. */
   transcript: string;
+  observedWrite: boolean;
   error?: string;
 }
 
@@ -365,6 +1072,7 @@ async function runStation(
   station: Station,
   env: HostEnv,
   brief: string,
+  patchOnly = false,
 ): Promise<StationOutcome> {
   // Stamped centrally: a harness emits `{ t: "text", chunk }` and cannot
   // misattribute it to another run or another Station.
@@ -373,7 +1081,9 @@ async function runStation(
   // able to grow the executor's memory without bound — and a verdict that is
   // not in the first megabyte is not going to be found by scrolling further.
   let transcript = "";
+  let observedWrite = false;
   const emit = (event: HarnessEvent): void => {
+    if (event.t === "file" && event.op === "write") observedWrite = true;
     if (event.t === "text" && transcript.length < TRANSCRIPT_LIMIT) {
       transcript += event.chunk;
     }
@@ -393,7 +1103,35 @@ async function runStation(
   });
   const meter = createMeter({ emit });
 
+  if (ctx.run.chat)
+    emit({
+      t: "tool",
+      name: "agent.started",
+      input: { model: station.model ?? harness.id },
+    });
   const result = await harness.run({
+    ...(ctx.run.chat && { terminalOutput: true }),
+    ...(patchOnly && { patchOnly: true }),
+    ...(ctx.run.chat?.review?.delivery === "manual" &&
+      station.role === "engineer" && { isolatedWriter: true }),
+    ...(station.harness === "ollama" &&
+      (ctx.run.chat?.gpuLayers ??
+        ctx.run.chat?.modelLayers?.[station.model ?? ""]) !== undefined && {
+        gpuLayers: (ctx.run.chat?.gpuLayers ??
+          ctx.run.chat?.modelLayers?.[station.model ?? ""])!,
+      }),
+    ...(ctx.run.chat && station.role === "reviewer" && { readOnlyTools: true }),
+    // The lead only, and only an engineer seat: helpers stay read-only even
+    // on a full-access turn, since nothing they find needs a system change.
+    ...(ctx.run.chat?.access === "full" &&
+      station.role === "engineer" &&
+      !station.id.includes("/") && { fullAccess: true }),
+    ...(!patchOnly &&
+      ctx.run.chat?.attachments?.some((a) => a.type.startsWith("image/")) && {
+        images: ctx.run.chat.attachments
+          .filter((a) => a.type.startsWith("image/"))
+          .map((a) => a.path),
+      }),
     runId: ctx.run.id,
     stationId: station.id,
     station,
@@ -410,6 +1148,12 @@ async function runStation(
   // the meter watched it happen. Same asymmetry as the queue's `reconcileCost`
   // and for the same reason — under-counting is the direction that lets
   // someone blow past a cap.
+  if (ctx.run.chat)
+    emit({
+      t: "tool",
+      name: "agent.finished",
+      input: { status: result.status ?? "done", error: result.error },
+    });
   const settled: RunResult = {
     ...result,
     cost: result.cost ?? meter.total(),
@@ -419,6 +1163,7 @@ async function runStation(
     status: settled.status ?? "done",
     result: settled,
     transcript,
+    observedWrite,
     ...(settled.error !== undefined && { error: settled.error }),
   };
 }
@@ -453,11 +1198,12 @@ async function runDiff(
   stations: readonly Station[],
   lastResult: RunResult | undefined,
   env: HostEnv,
+  writes: boolean,
 ): Promise<{
   patch: string;
   stat: NonNullable<RunResultSummary["diff"]>;
 } | null> {
-  if (stations.length > 0 && stations.every(cannotWrite)) return null;
+  if (stations.length > 0 && !writes) return null;
 
   const workspace =
     ctx.run.workspace ||
@@ -502,22 +1248,23 @@ function cannotWrite(station: Station): boolean {
 /** How much of a Station's text to keep for verdict parsing. */
 const TRANSCRIPT_LIMIT = 1_000_000;
 
-/**
- * How much diff to show a reviewer before it stops being useful context.
- *
- * This is the knob that decides what a review *costs*: every byte here is
- * input tokens on someone's bill, and a reviewer reading a repo can spend
- * more than the engineer that wrote the change did. 200 KB is roughly a large
- * feature branch — big enough that a real review is never truncated, small
- * enough that a runaway diff (a committed `node_modules`, a lockfile churn)
- * cannot quietly turn one gate into a five-figure token count. Truncation is
- * announced in the brief rather than silent, because a reviewer that saw half
- * the change should say so.
- */
-const REVIEW_DIFF_LIMIT = 200_000;
-
 type PlannedStep =
-  { kind: "station"; station: Station } | { kind: "gate"; name: string };
+  | { kind: "station"; station: Station }
+  | { kind: "gate"; name: string }
+  | { kind: "hook"; name: string };
+
+/**
+ * Whether anything in the run can change the workspace: a Station in a
+ * writing seat, or a hook — which is the operator's own command and writes
+ * whatever it writes.
+ */
+function runCanWrite(steps: readonly PlannedStep[]): boolean {
+  return steps.some(
+    (step) =>
+      step.kind === "hook" ||
+      (step.kind === "station" && !cannotWrite(step.station)),
+  );
+}
 
 /**
  * The run, as an ordered list of things to do.
@@ -529,8 +1276,8 @@ type PlannedStep =
  *
  * Cues naming a Station that no longer exists are dropped rather than failing
  * the run; the config loader already warns, and a deleted Station should not
- * cost you the other steps. A *gate* cue is never dropped, because silently
- * skipping a safety check is the one thing this design cannot do.
+ * cost you the other steps. A *gate* or *hook* cue is never dropped, because
+ * silently skipping a check is the one thing this design cannot do.
  */
 function planSteps(
   loaded: LoadedConfig,
@@ -552,6 +1299,12 @@ function planSteps(
         steps.push({ kind: "gate", name: cue.gate });
         continue;
       }
+      // Kept even when it names nothing configured, like a gate: the loop
+      // fails the run there rather than letting it pass unformatted.
+      if (isHookRef(cue)) {
+        steps.push({ kind: "hook", name: cue.hook });
+        continue;
+      }
       const station = byId.get(cue.station);
       if (station) steps.push({ kind: "station", station });
     }
@@ -571,30 +1324,155 @@ function planSteps(
  * again with a different model — which looks like a review, costs like a
  * review, and checks nothing. The brief is the original ask, the diff as it
  * stands, and the format the verdict parser reads.
+ *
+ * Bounded by `max_brief_bytes`, and bounded in whole files: see `fitPatch`.
+ * The diff used to be cut at a character count, which stopped mid-hunk in
+ * whichever file sorted last and told the reviewer only that something was
+ * missing. The gate's `never_review` files are left out first, by name, so a
+ * lockfile the gate would not count is not a lockfile a second vendor reads at
+ * full price.
  */
-async function reviewBrief(
+function reviewBrief(
   ctx: ExecutionContext,
-  stations: readonly Station[],
-  env: HostEnv,
-): Promise<string> {
-  const diff = await workspaceDiff(ctx, stations, env);
-  const patch = diff?.patch ?? "";
-  const shown =
-    patch.length > REVIEW_DIFF_LIMIT
-      ? `${patch.slice(0, REVIEW_DIFF_LIMIT)}\n… diff truncated at ${REVIEW_DIFF_LIMIT} characters …`
-      : patch;
+  diff: { patch: string } | undefined,
+  options: {
+    prefix: string;
+    maxBytes: number;
+    gate: Gate | undefined;
+    env: HostEnv;
+  },
+): ReturnType<typeof fitPatch> {
+  const { gate, env } = options;
+  return fitPatch({
+    files: splitPatch(diff?.patch ?? ""),
+    maxBytes: options.maxBytes,
+    ...(gate !== undefined && {
+      exclude: (path: string) => neverReviewRule(gate, path, env),
+      priority: (path: string) =>
+        firstMatch(gate.always_review ?? [], path, env) !== undefined,
+    }),
+    frame: (patch, elided) => {
+      const note = describeElision(elided);
+      const changed =
+        patch.trim() === ""
+          ? elided.length === 0
+            ? "They changed nothing. That is itself worth a verdict."
+            : "None of what they changed fits in this brief."
+          : `What they changed:\n\n\`\`\`diff\n${patch}\n\`\`\``;
+      return [
+        `${options.prefix}You are reviewing another agent's work. Do not change any files.`,
+        "",
+        `The brief they were given:\n${ctx.run.prompt}`,
+        "",
+        changed,
+        ...(note === "" ? [] : ["", note]),
+        "",
+        REVIEW_INSTRUCTIONS,
+      ].join("\n");
+    },
+  });
+}
 
-  return [
-    "You are reviewing another agent's work. Do not change any files.",
-    "",
-    `The brief they were given:\n${ctx.run.prompt}`,
-    "",
-    shown.trim() === ""
-      ? "They changed nothing. That is itself worth a verdict."
-      : `What they changed:\n\n\`\`\`diff\n${shown}\n\`\`\``,
-    "",
-    REVIEW_INSTRUCTIONS,
-  ].join("\n");
+/** The next gate cue after `index`, which is the gate a reviewer there feeds. */
+function nextGate(
+  loaded: LoadedConfig,
+  steps: readonly PlannedStep[],
+  index: number,
+): { name: string; gate: Gate } | undefined {
+  for (const step of steps.slice(index + 1)) {
+    if (step.kind !== "gate") continue;
+    const gate = loaded.config.gate[step.name];
+    // An unconfigured gate fails the run when its cue is reached. There are
+    // no rules to apply, so the reviewer runs as it always did.
+    return gate === undefined ? undefined : { name: step.name, gate };
+  }
+  return undefined;
+}
+
+/**
+ * A diff as `evaluateGate` and `gateSkip` read it: totals and per file.
+ *
+ * Empty when the diff could not be read, which both treat as "not known"
+ * rather than "small" — a failed `git diff` must not turn a skip rule into a
+ * gate that silently never runs.
+ */
+function gateInput(
+  diff: { patch: string; stat: DiffStat } | undefined,
+  env: HostEnv,
+): { diff?: DiffStat; changes?: { files: PatchFile[]; env: HostEnv } } {
+  if (diff === undefined) return {};
+  return { diff: diff.stat, changes: { files: splitPatch(diff.patch), env } };
+}
+
+/**
+ * Asked of the first cloud lead in a project with no memory and no agent
+ * context file: the turn that has to explore anyway writes down what it found,
+ * and `seedChatMemory` keeps it as `CUESHEET.md` for every later turn.
+ */
+const FIRST_TURN_NOTES =
+  "This project has no notes yet. Before or while doing the task, look at its structure. End your final report with a section headed exactly '## Project notes' of up to 15 bullets: purpose, stack, layout, how to build, test and run, and conventions you observed. Only state what you saw in the files.";
+
+/**
+ * The attached files, in the form this seat can use.
+ *
+ * A CLI seat gets paths: it reads files with its own tools (Claude Code views
+ * an image through `Read`; Codex also gets images on `--image`, see
+ * `runStation`), and inlining bytes would push a binary through the brief
+ * budget. A local Ollama seat has no tools at all, so a path is useless to
+ * it: small text files are inlined instead, and images are named with an
+ * honest "you cannot see this" rather than left for it to guess about.
+ * Said plainly that these are the user's own files, because without that an
+ * agent may treat an unfamiliar path as something to go looking for.
+ */
+async function attachmentBrief(
+  files: readonly ChatAttachment[] | undefined,
+  station: Station,
+): Promise<string> {
+  if (!files?.length) return "";
+  if (station.harness !== "ollama")
+    return [
+      "The user attached these files to this request. Read them from disk as needed:",
+      ...files.map(
+        (f) => `- ${f.path} (${f.name}, ${f.type}, ${formatBytes(f.size)})`,
+      ),
+    ].join("\n");
+  const parts = ["The user attached these files to this request:"];
+  let budget = 24_000;
+  for (const f of files) {
+    if (f.type.startsWith("image/")) {
+      parts.push(
+        `- ${f.name}: an image. You cannot view images; say so if it matters.`,
+      );
+      continue;
+    }
+    const text =
+      budget > 0 && f.size <= 200_000
+        ? await readFile(f.path, "utf8").catch(() => null)
+        : null;
+    if (text === null || text.includes("\0")) {
+      parts.push(`- ${f.name}: ${f.type}, ${formatBytes(f.size)} (not shown).`);
+      continue;
+    }
+    const shown = text.slice(0, Math.min(12_000, budget));
+    budget -= shown.length;
+    parts.push(
+      `--- ${f.name}${shown.length < text.length ? " (truncated)" : ""} ---\n${shown}`,
+    );
+  }
+  return parts.join("\n");
+}
+function overBudget(
+  stationId: string,
+  brief: string,
+  bytes: number,
+  maxBytes: number,
+): string {
+  return (
+    `The brief for ${stationId} is ${formatBytes(bytes)} ` +
+    `(about ${estimateTokens(brief).toLocaleString("en-US")} tokens, estimated), ` +
+    `over max_brief_bytes of ${formatBytes(maxBytes)}. Nothing was sent. ` +
+    `Shorten the prompt or raise [limits] max_brief_bytes.`
+  );
 }
 
 /**
@@ -642,36 +1520,31 @@ function collectVerdicts(
   ];
 }
 
+/** Where the run works, expanded, or `undefined` when nothing says. */
+function runWorkspace(
+  ctx: ExecutionContext,
+  stations: readonly Station[],
+  env: HostEnv,
+): string | undefined {
+  const workspace =
+    ctx.run.workspace ||
+    stations.find((station) => station.workspace)?.workspace;
+  return workspace ? expandHome(workspace, env) : undefined;
+}
+
 /** The workspace diff right now, or `undefined` if there is no reading it. */
 async function workspaceDiff(
   ctx: ExecutionContext,
   stations: readonly Station[],
   env: HostEnv,
 ): Promise<{ patch: string; stat: DiffStat } | undefined> {
-  const workspace =
-    ctx.run.workspace ||
-    stations.find((station) => station.workspace)?.workspace;
-  if (!workspace) return undefined;
+  const workspace = runWorkspace(ctx, stations, env);
+  if (workspace === undefined) return undefined;
   const diff = await diffWorkspace({
-    cwd: expandHome(workspace, env),
+    cwd: workspace,
     timeoutMs: ctx.signal.aborted ? 10_000 : 60_000,
   }).catch(() => null);
   return diff ?? undefined;
-}
-
-/**
- * The diff a Gate judges.
- *
- * `undefined` when it cannot be read, and `evaluateGate` treats that as "not
- * known" rather than "small" — a failed `git diff` must not turn
- * `skip_if_diff_under` into a gate that silently never runs.
- */
-async function gateDiff(
-  ctx: ExecutionContext,
-  stations: readonly Station[],
-  env: HostEnv,
-): Promise<DiffStat | undefined> {
-  return (await workspaceDiff(ctx, stations, env))?.stat;
 }
 
 /**

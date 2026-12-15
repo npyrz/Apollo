@@ -20,9 +20,81 @@
  * putting the interface here would make core depend on spawning and I/O.
  */
 
+import type { Hook, Station } from "./config.js";
+
 /** What a Station is *for*. Roles change permissions, not just prompts. */
 export const ROLES = ["engineer", "reviewer", "worker", "caller"] as const;
 export type Role = (typeof ROLES)[number];
+
+// ── Source control (`/projects/:id/git/*`) ─────────────────────────────────
+
+export type GitFileKind =
+  "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted";
+export interface GitChangedFile {
+  path: string;
+  /** The old path of a rename. */
+  from?: string;
+  kind: GitFileKind;
+  staged: boolean;
+}
+export interface GitStatus {
+  repo: true;
+  /** `null` when HEAD is detached. */
+  branch: string | null;
+  /** `null` on an unborn branch. */
+  head: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  files: GitChangedFile[];
+  remote: string | null;
+  /** `https://github.com/owner/repo` when origin is on GitHub. */
+  web: string | null;
+  fetchedAt: string | null;
+}
+export interface GitCommit {
+  sha: string;
+  short: string;
+  author: string;
+  date: string;
+  subject: string;
+  refs: string[];
+}
+export interface GitBranch {
+  name: string;
+  remote: boolean;
+  upstream: string | null;
+  sha: string;
+  date: string;
+  current: boolean;
+}
+export interface GitCommitDetail {
+  sha: string;
+  author: string;
+  date: string;
+  message: string;
+  diff: string;
+}
+export interface GitPull {
+  number: number;
+  title: string;
+  state: "OPEN" | "CLOSED" | "MERGED";
+  isDraft: boolean;
+  headRefName: string;
+  baseRefName: string;
+  author: { login: string } | null;
+  updatedAt: string;
+  url: string;
+}
+export interface GitPulls {
+  available: boolean;
+  reason?: string;
+  pulls: GitPull[];
+}
+
+/** Reasoning effort levels, in the order they cost. */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
 
 /**
  * The integration for one runtime. Open, not an enum: a harness is meant to be
@@ -163,10 +235,135 @@ export interface GateReport {
   reasons: string[];
   /** A human was asked, and said carry on anyway. */
   overridden?: boolean;
+  /**
+   * Changed files a reviewer feeding this gate was not shown — over the brief
+   * budget, or matched by `never_review`. Absent when every reviewer saw the
+   * whole diff, and on every run recorded before Step 58. A verdict over an
+   * elided diff checked less than it appears to, and this is where it says so.
+   */
+  elided?: string[];
+}
+
+/**
+ * What one hook cue did — Step 61. Kept on the run summary for the reason
+ * `GateReport` is: a hook that succeeded changes no status, and without this
+ * "did the formatter run?" would have no answer a month later.
+ */
+export interface HookReport {
+  hook: string;
+  /** The Station whose step it followed, when one did. */
+  after?: string;
+  outcome: "ok" | "failed" | "timed-out" | "not-started";
+  /** `null` when the process never exited on its own. */
+  exitCode: number | null;
+  durationMs: number;
+  /** Failed, but `on_failure = "continue"` let the run go on. */
+  continued?: boolean;
 }
 
 /** What a `done` event carries: enough to render a run row without a re-read. */
+export interface LocalHardware {
+  platform: string;
+  cpu: string;
+  threads: number;
+  totalBytes: number;
+  freeBytes: number;
+  local: boolean;
+  gpus: {
+    name: string;
+    totalMiB: number;
+    usedMiB: number | null;
+    utilization: number | null;
+  }[];
+}
+
+export type GpuPolicy =
+  | { mode: "auto" | "balanced" | "performance" | "cpu" }
+  | { mode: "custom"; layers: number };
+export interface ModelTransfer {
+  name: string;
+  active: boolean;
+  status: string;
+  percent?: number;
+  error?: string;
+}
+export interface ModelFit {
+  name: string;
+  fit: string;
+  score: number;
+  tps: number;
+}
+/**
+ * A file the user attached to a chat turn.
+ *
+ * Carried on the turn rather than pasted into `prompt`: the prompt feeds the
+ * brief-size check, the chat title and the rendered conversation, and none of
+ * those should be reading a file path. `path` is absolute because the agents
+ * run in a Station workspace that is not always the project root.
+ */
+export interface ChatAttachment {
+  /** Names the upload directory; a UUID, so a client cannot spell a path. */
+  id: string;
+  name: string;
+  size: number;
+  /** Guessed from the extension. Informational; the agent reads the bytes. */
+  type: string;
+  path: string;
+}
+
+export interface ChatTurn {
+  submittedAt?: string;
+  routingMs?: number;
+  id: string;
+  title: string;
+  parent?: RunId;
+  attachments?: ChatAttachment[];
+  agents: {
+    station: Station;
+    task?: string;
+    assignment: "scout" | "planner" | "lead";
+  }[];
+  reason: string;
+  coordinator?: Station;
+  review?: {
+    delivery?: "manual";
+    reviewer?: Station;
+    check?: { name: string; hook: Hook };
+  };
+  kind?: "answer" | "inspect" | "edit";
+  /**
+   * `full` when the user opted this one turn out of the workspace sandbox:
+   * the lead runs Claude Code with `bypassPermissions` / Codex with
+   * `danger-full-access`. Absent means sandboxed, the default. Recorded so
+   * the turn says, forever, that it ran unguarded.
+   */
+  access?: "full";
+  modelLayers?: Record<string, number>;
+  gpuLayers?: number;
+}
+
+export interface PatchReviewAttempt {
+  /** Independent verdict, including when a failed check holds the candidate. */
+  reviewerDecision?: VerdictDecision;
+  candidate?: { before: string; tree: string; sha256: string };
+  decision: VerdictDecision;
+  reason?: string;
+  findings?: Finding[];
+  check?: HookReport;
+}
+
+export interface PatchReview extends PatchReviewAttempt {
+  initialAttempt?: PatchReviewAttempt;
+  destination?: { ref: string | null; head: string | null };
+}
+
 export interface RunResultSummary {
+  /** From submission through dispatch of the lead, including queue wait. */
+  leadStartMs?: number;
+  skippedHelpers?: { stationId: string; reason: string }[];
+  review?: PatchReview;
+  /** Bounded lead reply for conversation replay without loading terminal logs. */
+  answer?: string;
   status: RunStatus;
   cost: Cost;
   durationMs: number;
@@ -177,6 +374,8 @@ export interface RunResultSummary {
   verdicts?: Verdict[];
   /** Every Gate the run passed through, in cue order. */
   gates?: GateReport[];
+  /** Every hook the run ran, in cue order. Absent before Step 61. */
+  hooks?: HookReport[];
   /**
    * Why the run ended this way, when the status alone does not say it.
    *
@@ -195,12 +394,14 @@ export interface RunResultSummary {
  * triggered Run is the same record with stricter defaults, not a new type.
  */
 export interface Run {
+  application?: "applying" | "applied";
   id: RunId;
   kind: "prompt" | "incident";
   status: RunStatus;
   prompt: string;
   /** Which cuesheet was executed; absent for a bare single-station prompt. */
   cuesheetId?: string;
+  chat?: ChatTurn;
   /** Stations participating, in cue order. */
   stationIds: string[];
   workspace: string;
@@ -279,6 +480,7 @@ export type RunEvent =
       stationId: string;
       verdict: Verdict;
     }
+  | { t: "patch-review"; at: string; runId: RunId; review: PatchReview }
   | { t: "done"; at: string; runId: RunId; result: RunResultSummary }
   | { t: "error"; at: string; runId: RunId; message: string };
 
@@ -294,6 +496,7 @@ export const RUN_EVENT_TYPES = [
   "denial",
   "cost",
   "verdict",
+  "patch-review",
   "done",
   "error",
 ] as const satisfies readonly RunEventType[];
@@ -310,6 +513,7 @@ export type StandbyAnswer = "go" | "no";
 export interface Standby {
   id: string;
   runId: RunId;
+  projectId?: string;
   stationId?: string;
   /** What is being asked, in one line, readable one-handed. */
   ask: string;
@@ -366,12 +570,13 @@ export interface Verdict {
  * **It is a union, and that is the entire design.** Three findings from the
  * shipped harnesses say a single `used: number` cannot be honest:
  *
- * - `claude-code` reports a *status*, not a fraction, and only from inside a
- *   run. `allowed` means "not yet blocked", which is not the same claim as
- *   "0% consumed" — and a bar drawn at 0% is a confident lie in the direction
- *   that gets someone cut off mid-task.
- * - `codex` reports no plan window at all. Its silence has to look different
- *   from a measurement.
+ * - `claude-code`'s run stream reports a *status*, not a fraction. `allowed`
+ *   means "not yet blocked", which is not the same claim as "0% consumed" —
+ *   and a bar drawn at 0% is a confident lie in the direction that gets
+ *   someone cut off mid-task. (A percentage arrives only through the opt-in
+ *   status-line relay; see `claude-usage.ts`.)
+ * - `codex` answers only when its app server does. Its silence has to look
+ *   different from a measurement.
  * - A local model cannot run out. A percentage there is a lie in the opposite
  *   direction, and a bar chart cannot draw it at all.
  *
@@ -454,6 +659,138 @@ export interface HarnessProbe {
    * the next: an `ollama rm` while the Desk is open is enough.
    */
   models?: readonly string[];
+  modelBytes?: Record<string, number>;
+  /**
+   * The model a Station with no `model` actually runs, when the runtime can
+   * say: the CLI's own configured default, or the model the last default-seat
+   * run resolved to. Absent means "the CLI's built-in default, unnamed" — the
+   * Desk says "default model" rather than guessing a vendor's current pick.
+   */
+  defaultModel?: string;
   /** Why the probe failed, when it did. */
   error?: string;
+}
+
+export interface UserProfile {
+  version: 1;
+  displayName: string;
+  personalMemory: string;
+  devices: {
+    id: string;
+    name: string;
+    role: "personal" | "compute" | "hybrid";
+    ollamaUrl: string;
+  }[];
+  ollamaDeviceId: string | null;
+}
+
+/**
+ * One file in a cross-device transfer batch. `path` is relative to the batch
+ * folder and always uses `/`, so a manifest hashes the same on every OS.
+ */
+export interface TransferFile {
+  path: string;
+  size: number;
+  sha256: string;
+}
+
+/** What a sender promises and a receiver verifies, file by file. */
+export interface TransferManifest {
+  version: 1;
+  /** The source folder's own name; the destination folder is named after it. */
+  name: string;
+  files: TransferFile[];
+}
+
+/** Written by the receiver once every file in a batch is verified in place. */
+export interface TransferReceipt {
+  batchId: string;
+  /** Absolute path of the destination folder, on the destination machine. */
+  folder: string;
+  files: number;
+  bytes: number;
+  /** Files this batch wrote. The rest were already there with the same hash. */
+  placed: number;
+  alreadyPresent: number;
+  committedAt: string;
+}
+
+export interface TransferSkip {
+  path: string;
+  reason: "settling" | "locked" | "changed" | "temporary" | "link" | "name";
+}
+
+/** A destination's own record of one approved job on one batch. */
+export interface TransferJobState {
+  name: string;
+  batchId: string;
+  status: "running" | "succeeded" | "failed" | "interrupted";
+  startedAt: string;
+  finishedAt?: string;
+  exitCode?: number | null;
+  /** The end of the job's combined output, at most 64 KiB. */
+  report?: string;
+}
+
+/**
+ * The sender's view of a job it asked for. `waiting` is before the batch is
+ * verified; `queued` is while the destination is off or outside its hours.
+ */
+export interface TransferJobProgress extends Partial<
+  Omit<TransferJobState, "status" | "name" | "batchId">
+> {
+  name: string;
+  status: "waiting" | "queued" | TransferJobState["status"];
+  error?: string;
+}
+
+export interface TransferRecord {
+  id: string;
+  projectId: string;
+  chatId: string | null;
+  /** Absolute source folder on this machine. It is only ever read. */
+  folder: string;
+  destination: { id: string; name: string };
+  batchId: string;
+  manifest: TransferManifest;
+  /** Files left behind because they were not finalized at scan time. */
+  skipped: TransferSkip[];
+  /**
+   * `queued` waits for an unreachable or unavailable destination and is
+   * retried on its own, as is `interrupted` (the sender's daemon stopped).
+   */
+  status: "queued" | "sending" | "verified" | "failed" | "interrupted";
+  attempts: number;
+  /** When a queued transfer or job is next tried. */
+  nextAttemptAt?: string;
+  job?: TransferJobProgress;
+  progress: { files: number; bytes: number };
+  error?: string;
+  receipt?: TransferReceipt;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `GET /transfer/settings`. Tokens never leave the daemon. */
+export interface TransferSettingsView {
+  file: string;
+  sources: string[];
+  inbox: string | null;
+  settleSeconds: number;
+  destinations: { id: string; name: string; url: string }[];
+  pairings: { id: string; name: string; createdAt: string }[];
+  /** Jobs this device runs on batches it receives. */
+  jobs: TransferJobDefinition[];
+}
+
+export interface TransferJobDefinition {
+  id: string;
+  name: string;
+  command: string;
+  /** `{batch}` becomes the received folder's absolute path. */
+  args: string[];
+  timeoutSeconds: number;
+  /** Pairing ids allowed to request it; empty means every paired sender. */
+  pairings: string[];
+  hours: { from: number; to: number } | null;
 }

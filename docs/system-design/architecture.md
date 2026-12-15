@@ -2,21 +2,21 @@
 
 ## Design center
 
-The daemon is the product. The Desk, Electron shell, future CLI, and future phone are clients of the same HTTP and WebSocket API. Product behavior belongs behind that API; Electron is packaging and native integration, not a second backend.
+The daemon is the product. The Desk, Electron shell, and terminal CLI are HTTP clients of the same backend. Product behavior belongs behind that API; Electron is packaging and native integration, not a second backend.
 
-The daemon currently binds to `127.0.0.1:7373`. It is intentionally unauthenticated while it is loopback-only. Network serving, pairing, revocation, and phone access are planned and must add an authentication boundary before widening exposure.
+The unrestricted Desk API binds to loopback on port 7373 and refuses non-loopback hosts.
 
 ```mermaid
 flowchart LR
     subgraph Clients
         Desk[React Desk]
         Shell[Electron shell]
-        FutureCLI[CLI - planned]
-        Phone[Phone - planned]
+        CLI[Terminal CLI]
     end
 
     subgraph Daemon[cuesheetd]
         API[HTTP and WebSocket]
+        Standbys[Shared standby registry]
         Registry[Project registry]
         Runtimes[Project runtimes]
         Usage[Usage cache]
@@ -32,8 +32,8 @@ flowchart LR
 
     Shell --> Desk
     Desk --> API
-    FutureCLI -.-> API
-    Phone -.-> API
+    CLI --> API
+    API --> Standbys
     API --> Registry
     API --> Runtimes
     API --> Usage
@@ -71,10 +71,10 @@ The arrows mean “is depended on by.” The important boundary is that `core` h
 |---|---|
 | `core` | Domain and wire types, config schemas, roles, leashes, gates, limits, project registry, Commons fact format, paths |
 | `harness` | Harness interface, registry, process/workspace helpers, built-in `mock`, `claude-code`, `codex`, and `ollama` adapters |
-| `daemon` | API, project runtimes, queues, execution, event buses, run storage, usage cache, Commons storage and projection |
-| `ui` | Responsive React Desk; project, run, limits, ledger, and first-run surfaces |
+| `daemon` | API, project runtimes, queues, execution, event buses, run storage, usage cache, Commons storage, projection, MCP recall, and Git sync |
+| `ui` | Project chats, agent terminals, subscription windows, provider connections and the local model library |
 | `desktop` | Electron lifecycle, daemon ownership/attachment, preload bridge, tray, notifications, native folder picker |
-| `cli` | Empty package today; a real client is planned for Phase 13 |
+| `cli` | Terminal client for project registration, Station discovery, runs, and standbys |
 
 ## Current and planned boundary
 
@@ -86,13 +86,12 @@ flowchart TB
     Current --> C1[Multi-project daemon and Desk]
     Current --> C2[Sequential cues and Gates]
     Current --> C3[Limits, ledger, fallback]
-    Current --> C4[Commons store and projections]
+    Current --> C4[Commons store, approval, projections, recall, sync]
 
-    Planned --> P1[Commons approval, recall, sync]
-    Planned --> P2[Working CLI]
-    Planned --> P3[Phone pairing and remote access]
-    Planned --> P4[SQLite, migration framework, signing]
-    Planned --> P5[Caller, On-Call, fleet, ecosystem]
+    Current --> C5[Terminal client]
+
+    Current --> C6[Project chats, model routing and agent terminals]
+    Current --> C7[SQLite and versioned migrations]
+    Planned --> P2[Optional installer signing]
+    Planned --> P3[Caller, On-Call, fleet, ecosystem]
 ```
-
-The UI is already responsive, but that is not the same as having a phone client. Likewise, the CLI package exists, but its command surface does not.

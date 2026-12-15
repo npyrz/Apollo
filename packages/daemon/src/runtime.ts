@@ -10,12 +10,14 @@
  */
 import {
   defaultHarnessRegistry,
+  type Connector,
   type ContextFile,
   type HarnessRegistry,
 } from "@cuesheet/harness";
 import { createHarnessExecutor } from "./harness-executor.js";
 import type { ExecutorFactoryDeps } from "./server.js";
 import type { RunExecutor } from "./executor.js";
+import type { HarnessContext } from "./context.js";
 import type {
   HarnessConfinement,
   HarnessProber,
@@ -30,6 +32,8 @@ export interface HarnessRuntimeOptions {
 }
 
 export interface HarnessRuntime {
+  modelRouting: boolean;
+  invalidateProbe: (id: string) => void;
   registry: HarnessRegistry;
   executorFactory: (deps: ExecutorFactoryDeps) => RunExecutor;
   prober: HarnessProber;
@@ -38,6 +42,9 @@ export interface HarnessRuntime {
   knownHarnesses: KnownHarnesses;
   usageSources: () => readonly UsageSource[];
   contextFiles: () => readonly ContextFile[];
+  harnessContextFiles: (harness: string) => readonly ContextFile[] | undefined;
+  harnessContext: HarnessContext;
+  writeConnectors: (connectors: readonly Connector[]) => Promise<void>;
 }
 
 /**
@@ -54,16 +61,42 @@ export function harnessRuntime(
   options: HarnessRuntimeOptions = {},
 ): HarnessRuntime {
   const registry = options.registry ?? defaultHarnessRegistry();
+  const probes = new Map<
+    string,
+    { expires: number; result: ReturnType<HarnessProber> }
+  >();
   return {
     registry,
-    executorFactory: ({ config, env, capped }) =>
+    modelRouting: options.registry === undefined,
+    invalidateProbe: (id) => {
+      probes.delete(id);
+    },
+    executorFactory: ({
+      config,
+      env,
+      capped,
+      projectId,
+      memoryFacts,
+      refreshContext,
+      projectRoot,
+    }) =>
       createHarnessExecutor({
         registry,
         config,
         env,
+        projectId,
+        memoryFacts,
+        ...(projectRoot && { projectRoot }),
         ...(capped !== undefined && { capped }),
+        ...(refreshContext !== undefined && { refreshContext }),
       }),
-    prober: (harness) => registry.probe(harness),
+    prober: (id) => {
+      const cached = probes.get(id);
+      if (cached && cached.expires > Date.now()) return cached.result;
+      const result = registry.probe(id);
+      probes.set(id, { expires: Date.now() + 15_000, result });
+      return result;
+    },
     // `undefined` for a harness nobody registered, which is the answer that
     // warns about nothing — and the one `ollama` gets, since
     // `BUILTIN_HARNESS_IDS` lists it for probe ordering but no build ships it.
@@ -89,5 +122,34 @@ export function harnessRuntime(
     // same projection simply by declaring another target.
     contextFiles: () =>
       registry.list().flatMap((harness) => harness.contextFiles),
+    harnessContextFiles: (harness) => registry.get(harness)?.contextFiles,
+    // The same declaration, kept per harness for Step 62's audit, which has
+    // to know *which* Station loads a file to say what the file costs.
+    harnessContext: (harness) => {
+      const found = registry.get(harness);
+      return found === undefined
+        ? undefined
+        : { vendor: found.vendor, contextFiles: found.contextFiles };
+    },
+    // Registration stays on the harness side of the seam: the daemon knows
+    // the URL it serves, while only each CLI adapter knows how that runtime
+    // persists an MCP server without corrupting the operator's config.
+    async writeConnectors(connectors) {
+      const settled = await Promise.allSettled(
+        registry.list().map((harness) => harness.writeConnectors(connectors)),
+      );
+      const failures = settled.flatMap((result) =>
+        result.status === "rejected" ? [result.reason] : [],
+      );
+      if (failures.length > 0) {
+        throw new Error(
+          `One or more harnesses could not register the MCP connector: ${failures
+            .map((failure) =>
+              failure instanceof Error ? failure.message : String(failure),
+            )
+            .join("; ")}`,
+        );
+      }
+    },
   };
 }

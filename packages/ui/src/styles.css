@@ -1,7 +1,12 @@
 /*
  * Plain CSS with custom properties. No framework, on purpose: the plan says
  * pick one and stop thinking about it, and a build with zero UI dependencies
- * is one less thing between here and a packaged app.
+ * is one less thing between here and a packaged app. (The one dependency is
+ * the bundled Geist and Geist Mono fonts, which are data, not a framework.)
+ *
+ * **Dark only, since the terminal-style workspace.** The history below
+ * describes the two-theme design this file used to carry; the ramps still
+ * hold each hue's light-ground step, but no role maps onto them today.
  *
  * ## Two layers, and the second one never holds a colour
  *
@@ -37,23 +42,29 @@
   --n-0: #ffffff;
   --n-1: #f6f7f9;
   --n-2: #f0f2f5;
-  --n-3: #e6e9ee;
+  --n-3: #ececec;
   --n-4: #d9dee5;
-  --n-5: #b3bcc7;
-  --n-6: #8b95a3;
-  --n-7: #5d6875;
-  --n-8: #262d36;
-  --n-9: #1a1f26;
-  --n-10: #14181d;
-  --n-11: #11151a;
-  --n-12: #0d0f12;
+  --n-5: #b4b4b4;
+  --n-6: #8f8f8f;
+  --n-7: #5f5f5f;
+  /* The dark end is neutral graphite. It used to be a deep navy; the
+     release restyle moved to the quiet, near-monochrome ground of the
+     coding-agent apps people already work in, where colour is reserved
+     for state (running, failed, added, removed) and never for chrome. */
+  --n-8: #2a2a2a;
+  --n-9: #212121;
+  --n-10: #1b1b1b;
+  --n-11: #161616;
+  --n-12: #101010;
 
   /* Each hue has a light step for dark backgrounds and a dark step for light
      ones. Two steps rather than a full ramp because two is what is used —
      a ramp nobody walks is a ramp that goes stale. */
-  --blue-4: #6ea8fe;
+  --blue-4: #4f9dff;
   --blue-7: #1d4ed8;
-  --green-4: #4ade80;
+  --cyan-4: #5fd4f4;
+  --cyan-7: #0e7490;
+  --green-4: #5fe0a0;
   --green-7: #15803d;
   --amber-4: #fbbf24;
   --amber-7: #a16207;
@@ -90,14 +101,24 @@
   --tracking-caps: 0.16em;
   --tracking-wide: 0.06em;
 
+  /* Both bundled (see `main.tsx`), so the Desk looks the same on a Windows
+     box as on a Mac. Two roles: `--sans` for reading — chat, settings,
+     labels — and `--mono` for anything a machine wrote: terminals, diffs,
+     code, hashes. One monospace face for everything read as a terminal
+     costume and was harder to scan. The rest is the fallback while loading. */
+  --sans:
+    "Geist Variable", "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui,
+    sans-serif;
   --mono:
-    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
-    monospace;
+    "Geist Mono Variable", "Geist Mono", "Cascadia Mono", ui-monospace,
+    SFMono-Regular, Menlo, Consolas, monospace;
 
   /* ── Edges and depth ───────────────────────────────────────────────── */
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 20px;
   --radius-pill: 999px;
   --shadow-menu: 0 12px 32px rgb(0 0 0 / 35%);
   --shadow-modal: 0 24px 64px rgb(0 0 0 / 45%);
@@ -116,39 +137,31 @@
   /* ── Roles, dark ────────────────────────────────────────────────────
      Dark is the default: the viewer's OS decides, and a control surface that
      ignores that reads as a web page in a window. */
-  --bg: var(--n-12);
-  --panel: var(--n-10);
+  /* The thread sits on `--bg`; the sidebar and side panel recede onto
+     `--panel`; `--raised` is anything that floats above the thread — the
+     composer, menus, the user's own message. */
+  --bg: var(--n-11);
+  --panel: var(--n-12);
   --panel-2: var(--n-9);
+  --raised: var(--n-10);
   --line: var(--n-8);
   --text: var(--n-3);
   --muted: var(--n-6);
   --dim: var(--n-7);
   --accent: var(--blue-4);
   --on-accent: var(--n-12);
+  /* The one filled button per surface (send, open) is light-on-dark rather
+     than blue: blue stays the colour of focus and links. */
+  --primary: var(--n-3);
+  --on-primary: var(--n-12);
+  --info: var(--cyan-4);
   --ok: var(--green-4);
   --warn: var(--amber-4);
   --bad: var(--red-4);
-  color-scheme: dark light;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    /* The same ladder, walked from the other end. `--muted` and `--dim` swap
-       steps rather than taking new values: fainter means darker on a light
-       ground and lighter on a dark one, and that is the whole difference. */
-    --bg: var(--n-1);
-    --panel: var(--n-0);
-    --panel-2: var(--n-2);
-    --line: var(--n-4);
-    --text: var(--n-11);
-    --muted: var(--n-7);
-    --dim: var(--n-6);
-    --accent: var(--blue-7);
-    --on-accent: var(--n-0);
-    --ok: var(--green-7);
-    --warn: var(--amber-7);
-    --bad: var(--red-7);
-  }
+  /* Dark only, on purpose. The workspace is a wall of terminals, and a light
+     theme for the chrome around them read as two apps sharing a window. The
+     light steps of each hue stay in the ramp for a future light terminal. */
+  color-scheme: dark;
 }
 
 * {
@@ -159,7 +172,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: var(--text-md) / var(--leading) var(--mono);
+  font: var(--text-md) / var(--leading) var(--sans);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -169,6 +182,23 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+/* One base for every field, so a dialog nobody restyled does not fall back
+   to the browser's grey box. Components that want a bare field (the chat
+   composer) override it with a more specific rule. */
+textarea,
+select,
+input:not([type="checkbox"], [type="radio"], [type="range"]) {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+textarea:focus,
+select:focus,
+input:not([type="checkbox"], [type="radio"], [type="range"]):focus {
+  border-color: var(--accent);
+  outline: none;
 }
 
 /* ── Shell ───────────────────────────────────────────────────────────── */
@@ -191,7 +221,7 @@ textarea {
   gap: var(--space-6);
   padding: var(--space-5) var(--space-7);
   border-bottom: 1px solid var(--line);
-  background: var(--panel);
+  background: var(--raised);
   position: sticky;
   top: 0;
   z-index: var(--z-topbar);
@@ -240,13 +270,30 @@ textarea {
   align-items: center;
   gap: var(--space-5);
   padding: var(--space-4) var(--space-7);
-  background: color-mix(in srgb, var(--bad) 16%, var(--panel));
+  background: color-mix(in srgb, var(--bad) 16%, var(--raised));
   border-bottom: 1px solid var(--line);
   color: var(--text);
 }
 
 .banner.warn {
-  background: color-mix(in srgb, var(--warn) 14%, var(--panel));
+  background: color-mix(in srgb, var(--warn) 14%, var(--raised));
+}
+
+/* Floats rather than taking a row: the chat workspace is exactly 100dvh, so
+   an in-flow banner above it would push the composer below the window. Top
+   centre, because the bottom holds the composer and the terminal drawer. */
+.update-banner {
+  position: fixed;
+  top: var(--space-5);
+  left: 50%;
+  transform: translateX(-50%);
+  /* Above menus, below a modal scrim: the panel it opens must cover it. */
+  z-index: calc(var(--z-scrim) - 1);
+  max-width: min(32rem, calc(100vw - 2 * var(--space-5)));
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warn) 14%, var(--raised));
 }
 
 /* ── Launch surface ──────────────────────────────────────────────────────── */
@@ -339,7 +386,7 @@ textarea {
 }
 
 .recent-open:hover:not(:disabled) {
-  background: var(--panel);
+  background: var(--raised);
 }
 
 /*
@@ -391,61 +438,156 @@ textarea {
   margin-top: 4px;
 }
 
-/* ── Ledger ──────────────────────────────────────────────────────────────── */
+/* ── Memory approval inbox ─────────────────────────────────────────────── */
 
-.ledger-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 16px;
-  font-size: var(--text-md);
+.memory-inbox {
+  width: min(980px, 100%);
+  margin: 0 auto;
 }
 
-.ledger-table caption {
-  text-align: left;
+.memory-intro {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: var(--text-xs);
-  padding: var(--space-2) 0;
 }
 
-.ledger-table th,
-.ledger-table td {
-  text-align: right;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: 1px solid var(--line);
+.memory-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-6);
+  flex-wrap: wrap;
 }
 
-.ledger-table th[scope="row"],
-.ledger-table thead th:first-child {
-  text-align: left;
-}
-
-.ledger-table thead th {
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.ledger-table td {
-  font-variant-numeric: tabular-nums;
-}
-
-.ledger-empty {
-  color: var(--muted);
-  padding: var(--space-4) 0;
-}
-
-/*
- * Never styled down to a whisper. This sentence is why `byStation` does not
- * add up to the total, and a reader who spots that gap without an explanation
- * is right to distrust every other figure on the page.
- */
-.ledger-note {
-  color: var(--text);
-  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
-  border-radius: var(--radius);
+.memory-outcome {
+  margin: 0;
   padding: var(--space-4) var(--space-6);
+  border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--line));
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--ok) 8%, var(--raised));
+}
+
+.memory-sync {
+  display: grid;
+  gap: var(--space-5);
+  margin: var(--space-7) 0;
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.memory-sync h2,
+.memory-sync p {
+  margin: 0;
+}
+
+.memory-sync h2 {
   font-size: var(--text-md);
+}
+
+.memory-sync > div > p {
+  margin-top: var(--space-2);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.memory-sync-configure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: var(--space-4);
+}
+
+.memory-sync-configure label {
+  display: grid;
+  gap: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.memory-sync-configure input {
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.memory-list {
+  display: grid;
+  gap: var(--space-7);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.memory-card {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-7);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.memory-card label {
+  display: grid;
+  gap: var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.memory-card input,
+.memory-card textarea {
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.memory-card textarea {
+  resize: vertical;
+  line-height: var(--leading);
+}
+
+.memory-provenance,
+.memory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-7);
+}
+
+.memory-provenance {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.memory-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+
+.memory-help {
+  color: var(--dim);
+  font-weight: 400;
+}
+
+.memory-error {
+  margin: 0;
+  color: var(--bad);
+}
+
+@media (max-width: 620px) {
+  .memory-fields,
+  .memory-sync-configure {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ── Limits strip ────────────────────────────────────────────────────────── */
@@ -455,7 +597,7 @@ textarea {
   flex-wrap: wrap;
   gap: var(--space-4) var(--space-9);
   padding: var(--space-4) var(--space-7);
-  background: var(--panel);
+  background: var(--raised);
   border-bottom: 1px solid var(--line);
   font-size: var(--text-sm);
 }
@@ -587,9 +729,9 @@ button:disabled {
 }
 
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
   font-weight: 600;
 }
 
@@ -619,260 +761,6 @@ button.link {
   outline-offset: -2px;
 }
 
-/* ── Tiles ───────────────────────────────────────────────────────────── */
-
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: var(--space-6);
-}
-
-.tile {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  text-align: left;
-  padding: var(--space-6);
-  min-height: 148px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-.tile[data-live="true"] {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-}
-
-.tile-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-4);
-}
-
-.tile-id {
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.tile-dot {
-  color: var(--dim);
-}
-.tile-dot[data-state="working"] {
-  color: var(--ok);
-  animation: pulse 1.4s ease-in-out infinite;
-}
-.tile-dot[data-state="standby"] {
-  color: var(--warn);
-}
-.tile-dot[data-state="failed"] {
-  color: var(--bad);
-}
-
-@keyframes pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tile-dot[data-state="working"] {
-    animation: none;
-  }
-}
-
-.tile-sub {
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.tile-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  min-height: 0;
-}
-
-.tile-activity {
-  color: var(--text);
-  font-size: var(--text-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tile-foot {
-  display: flex;
-  justify-content: space-between;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.tile.add {
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-  border-style: dashed;
-  cursor: pointer;
-}
-
-.tile.offline {
-  opacity: 0.6;
-}
-
-.probe-bad {
-  color: var(--warn);
-  font-size: var(--text-xs);
-}
-
-/* ── Run log ─────────────────────────────────────────────────────────── */
-
-.runs {
-  display: grid;
-  grid-template-columns: minmax(200px, 280px) 1fr;
-  gap: var(--space-6);
-  align-items: start;
-}
-
-@media (max-width: 780px) {
-  .runs {
-    grid-template-columns: 1fr;
-  }
-}
-
-.run-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  overflow: hidden;
-  max-height: 60vh;
-  overflow-y: auto;
-}
-
-.run-list li + li {
-  border-top: 1px solid var(--line);
-}
-
-.run-row {
-  width: 100%;
-  display: block;
-  text-align: left;
-  background: none;
-  border: none;
-  border-radius: 0;
-  padding: var(--space-4) var(--space-5);
-}
-
-.run-row[aria-current="true"] {
-  background: var(--panel-2);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.run-row .prompt {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.run-row .meta {
-  display: flex;
-  gap: var(--space-4);
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
-.run-pane {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  padding: var(--space-6);
-  min-height: 200px;
-}
-
-.run-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  flex-wrap: wrap;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: 10px;
-}
-
-.run-title {
-  font-weight: 600;
-}
-
-.log {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 46vh;
-  overflow-y: auto;
-}
-
-.log li {
-  display: grid;
-  grid-template-columns: 62px 58px 1fr;
-  gap: var(--space-4);
-  padding: var(--space-1) 0;
-  border-bottom: 1px dotted color-mix(in srgb, var(--line) 70%, transparent);
-}
-
-.log .t {
-  color: var(--dim);
-  font-size: var(--text-xs);
-}
-
-.log .kind {
-  font-size: var(--text-xs);
-  color: var(--muted);
-  text-transform: uppercase;
-}
-
-.log .kind[data-t="error"] {
-  color: var(--bad);
-}
-.log .kind[data-t="denial"] {
-  color: var(--warn);
-}
-.log .kind[data-t="done"] {
-  color: var(--ok);
-}
-
-.log .msg {
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.diff {
-  margin: var(--space-5) 0 0;
-  padding: var(--space-5);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  max-height: 40vh;
-  overflow: auto;
-  font-size: var(--text-sm);
-  white-space: pre;
-}
-
-.diff .add {
-  color: var(--ok);
-}
-.diff .del {
-  color: var(--bad);
-}
-.diff .hunk {
-  color: var(--accent);
-}
-
 /* ── Nothing yet, nothing here, nothing worked ─────────────────────────
    Step 44. One treatment for all three, because the three states are where a
    UI drifts fastest: nobody screenshots an empty ledger, so nobody notices
@@ -896,7 +784,7 @@ button.link {
 .notice[data-kind="error"] {
   color: var(--text);
   border-color: color-mix(in srgb, var(--bad) 45%, var(--line));
-  background: color-mix(in srgb, var(--bad) 8%, var(--panel));
+  background: color-mix(in srgb, var(--bad) 8%, var(--raised));
 }
 
 .notice-title {
@@ -948,150 +836,6 @@ button.link {
   }
 }
 
-/* A notice standing in for the run list's rows sits inside the bordered list,
-   so it drops the padding that would otherwise double up. */
-.run-list .notice {
-  padding: var(--space-7) var(--space-6);
-}
-
-/* ── Getting started ───────────────────────────────────────────────────
-   Step 45. One instruction, drawn as the most important thing on the screen
-   it is on — because on that screen it is. It replaces the empty state
-   rather than sitting under it: "No Stations yet" describes a project, and
-   this is the sentence that tells somebody what to do about it. */
-.firstrun {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-6);
-  margin: var(--space-7) 0 var(--space-9);
-  padding: var(--space-8);
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--panel);
-  max-width: 78ch;
-}
-
-.firstrun-title {
-  margin: 0;
-  font-size: var(--text-xl);
-  font-weight: 600;
-  line-height: var(--leading-tight);
-}
-
-.firstrun-detail {
-  margin: 0;
-  color: var(--muted);
-  line-height: var(--leading);
-}
-
-.setup-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  width: 100%;
-  display: grid;
-  gap: var(--space-1);
-}
-
-/* Name, what it is, and what to do about it — in that order, because that is
-   the order somebody who has not heard of any of them needs them in. */
-.setup-row {
-  display: grid;
-  grid-template-columns: var(--space-7) auto 1fr auto;
-  align-items: baseline;
-  gap: var(--space-4);
-  padding: var(--space-3) 0;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--text-sm);
-}
-
-.setup-row:last-child {
-  border-bottom: none;
-}
-
-.setup-mark {
-  color: var(--dim);
-  text-align: center;
-}
-
-.setup-row[data-installed="true"] .setup-mark {
-  color: var(--warn);
-}
-
-.setup-row[data-ready="true"] .setup-mark {
-  color: var(--ok);
-}
-
-.setup-name {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.setup-what {
-  color: var(--muted);
-}
-
-.setup-advice {
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.setup-advice code {
-  color: var(--text);
-  background: var(--panel-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 0 var(--space-3);
-}
-
-a {
-  color: var(--accent);
-}
-
-.firstrun-demo {
-  margin: 0;
-  color: var(--dim);
-  font-size: var(--text-sm);
-}
-
-.firstrun-go {
-  font-size: var(--text-lg);
-  padding: var(--space-5) var(--space-7);
-}
-
-/* The prompt box. The palette is the fast path and stays the fast path — it
-   is also a chord, and a chord is not discoverable by somebody who has not
-   been told about it. */
-.firstrun-prompt {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-4);
-  width: 100%;
-}
-
-.firstrun-label {
-  grid-column: 1 / -1;
-  color: var(--dim);
-  font-size: var(--text-xs);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-
-.firstrun-prompt input {
-  width: 100%;
-  padding: var(--space-5) var(--space-6);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-.firstrun-error {
-  margin: 0;
-  color: var(--bad);
-  font-size: var(--text-sm);
-}
-
 /* The panel's own install link, beside the row it belongs to. */
 .harness-entry {
   display: flex;
@@ -1110,22 +854,6 @@ a {
   white-space: nowrap;
 }
 
-@media (max-width: 560px) {
-  /* Three columns of prose in 380px is three columns of hyphens. The name
-     keeps its row and the description takes the next one. */
-  .setup-row {
-    grid-template-columns: var(--space-7) 1fr auto;
-  }
-
-  .setup-what {
-    grid-column: 2 / -1;
-  }
-
-  .firstrun-prompt {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* ── The first tab stop ────────────────────────────────────────────────
    Off-screen until focused, which is the one case where hiding a control is
    the right answer: it is furniture for people who are not using it and the
@@ -1136,7 +864,7 @@ a {
   left: var(--space-1);
   z-index: var(--z-skip);
   padding: var(--space-4) var(--space-6);
-  background: var(--panel);
+  background: var(--raised);
   color: var(--text);
   border: 1px solid var(--accent);
   border-radius: var(--radius);
@@ -1154,28 +882,7 @@ main:focus {
   outline: none;
 }
 
-/* ── The palette's highlight ───────────────────────────────────────────
-   The arrows move this; Tab moves real focus and drags it along. Two marks
-   for two mechanisms would mean the panel showing two places the keyboard
-   might be. */
-.palette-command[data-at="true"] {
-  border-color: var(--accent);
-  background: var(--panel-2);
-}
-
-/* ── Standbys ────────────────────────────────────────────────────────── */
-
-.standby {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  padding: var(--space-5) var(--space-6);
-  border: 1px solid var(--warn);
-  border-radius: var(--radius);
-  background: color-mix(in srgb, var(--warn) 12%, var(--panel));
-}
-
-/* ── Modal, palette, panel ───────────────────────────────────────────── */
+/* ── Modals ───────────────────────────────────────────── */
 
 .scrim {
   position: fixed;
@@ -1190,7 +897,7 @@ main:focus {
 
 .modal {
   width: min(620px, 100%);
-  background: var(--panel);
+  background: var(--raised);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow-modal);
@@ -1221,7 +928,6 @@ main:focus {
   gap: var(--space-4);
 }
 
-.palette-input,
 .field input,
 .field select,
 .field textarea {
@@ -1230,13 +936,6 @@ main:focus {
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-}
-
-.palette-input {
-  border: none;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  font-size: var(--text-xl);
 }
 
 .field {
@@ -1319,508 +1018,36 @@ main:focus {
   font-size: var(--text-xs);
 }
 
-/* ── The run surface: findings, gates, and the stream ──────────────────── */
-
-/* Step 43. The headline is the whole of the done-when made visible: a
-   blocking finding is the most important thing this app can say, so it is a
-   block above the stream rather than a row inside it. */
-.headline {
-  margin: var(--space-5) 0;
-  padding: var(--space-6) var(--space-7);
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--dim);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-
-.headline[data-tone="block"] {
-  border-left-color: var(--bad);
-  background: color-mix(in srgb, var(--bad) 10%, var(--panel));
-}
-
-.headline[data-tone="refused"] {
-  border-left-color: var(--bad);
-}
-
-.headline[data-tone="warn"] {
-  border-left-color: var(--warn);
-  background: color-mix(in srgb, var(--warn) 10%, var(--panel));
-}
-
-.headline-title {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 700;
-}
-
-.headline-line {
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-md);
-  color: var(--text);
-}
-
-.findings,
-.gates {
-  list-style: none;
-  margin: var(--space-4) 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-3);
-}
-
-.finding-row,
-.gate-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-4);
-  padding: var(--space-4) var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  font-size: var(--text-sm);
-}
-
-/* Severity is a word as well as a colour: this screen exists to be believed
-   by somebody who cannot tell the two reds apart. Full contrast and keyboard
-   work is Step 44. */
-.finding-sev,
-.gate-outcome {
-  font-family: var(--mono);
-  font-size: var(--text-2xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 1px var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  color: var(--muted);
-  flex: none;
-}
-
-[data-tone="block"] > .finding-sev,
-[data-tone="block"] > .gate-outcome {
-  color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 45%, var(--line));
-}
-
-[data-tone="warn"] > .finding-sev,
-[data-tone="warn"] > .gate-outcome {
-  color: var(--warn);
-  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
-}
-
-[data-tone="good"] > .gate-outcome {
-  color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
-}
-
-.finding-cat,
-.gate-name {
-  color: var(--text);
-}
-
-.finding-text,
-.gate-reasons {
-  flex: 1 1 260px;
-  color: var(--text);
-}
-
-.gate-reasons {
-  color: var(--muted);
-}
-
-.finding-where,
-.finding-by {
-  color: var(--dim);
-  font-size: var(--text-xs);
-}
-
-/* The mark on a run row. A row reading only `held` sends somebody hunting for
-   the reason, which is the thing this step exists to stop. */
-.run-mark {
-  font-size: var(--text-xs);
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  color: var(--muted);
-  justify-self: start;
-}
-
-.run-mark[data-tone="block"] {
-  color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 45%, var(--line));
-}
-
-.run-mark[data-tone="warn"] {
-  color: var(--warn);
-  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
-}
-
-.log-row[data-tone="refused"] .what {
-  color: var(--warn);
-}
-
-.log-row[data-tone="block"] .what {
-  color: var(--bad);
-}
-
-.log .who {
-  color: var(--dim);
-  margin-right: 8px;
-}
-
-.log .detail {
-  color: var(--muted);
-  margin-left: 8px;
-}
-
-.sev {
-  font-family: var(--mono);
-  font-size: var(--text-2xs);
-  text-transform: uppercase;
-  color: var(--warn);
-  flex: none;
-}
-
-.sev-block {
-  color: var(--bad);
-}
-
-.sev-info {
-  color: var(--dim);
-}
-
-/* Step 41: the switcher. Replaces Step 32's name-in-the-topbar and Step 34's
-   `<select>`, which could not show a row's reason for being inert. */
-.switcher {
-  position: relative;
-}
-
-.switcher-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3);
-  max-width: min(42vw, 320px);
-  padding: var(--space-2) var(--space-4);
-  font-size: var(--text-sm);
-  letter-spacing: 0.04em;
-}
-
-.switcher-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.switcher-caret {
-  color: var(--dim);
-}
-
-/* Catches the click that dismisses the menu. Below the menu, above the Desk. */
-.switcher-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-menu-scrim);
-}
-
-.switcher-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  z-index: var(--z-menu);
-  /* min() rather than a fixed width: the menu must not out-measure a phone,
-     which is the responsive rule Step 40 settled for every surface. */
-  width: min(92vw, 360px);
-  max-height: min(70vh, 460px);
-  overflow-y: auto;
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-  box-shadow: var(--shadow-menu);
-}
-
-.switcher-item {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-1) var(--space-5);
+.diagnostics-report {
   width: 100%;
-  padding: var(--space-4) var(--space-5);
-  text-align: left;
-  background: none;
-  border: none;
-  border-radius: var(--radius-md);
-  color: var(--text);
+  padding: var(--space-5) var(--space-6);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
 }
 
-.switcher-item:hover:not(:disabled) {
-  background: var(--panel-2);
+.diagnostics-path {
+  overflow-wrap: anywhere;
 }
 
-/* Disabled means two different things here, so they do not look the same: the
-   project you are on keeps full contrast and is merely inert, while a folder
-   that is gone is dimmed. */
-.switcher-item:disabled {
-  color: var(--dim);
-  cursor: default;
-}
-
-.switcher-item[data-active="true"]:disabled {
-  color: var(--text);
-  background: var(--panel-2);
-}
-
-.switcher-item-where {
-  grid-column: 1 / -1;
-  font-size: var(--text-xs);
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.switcher-item-when {
-  grid-column: 2;
-  grid-row: 1;
-  align-self: baseline;
-  font-size: var(--text-xs);
-  color: var(--dim);
-  text-align: right;
-  white-space: nowrap;
-}
-
-.switcher-item-problem {
-  grid-column: 1 / -1;
-  font-size: var(--text-xs);
+.diagnostics-copy-error {
+  padding: 0 var(--space-7);
   color: var(--warn);
 }
 
-.switcher-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line);
-}
-
-/* At phone width the menu is wider than the space to the right of the trigger,
-   so it stops hanging off it and spans the window instead. `.switcher` going
-   static is what does it: the nearest positioned ancestor becomes the sticky
-   topbar, so `top: 100%` still means "under the bar" with no magic number for
-   a bar whose height changes when it wraps. */
-@media (max-width: 520px) {
-  .switcher {
-    position: static;
-  }
-
-  .switcher-menu {
-    left: 12px;
-    right: 12px;
-    width: auto;
-  }
-}
-
-/* Step 42: the project view. Posture, not activity — nothing here animates,
-   because nothing here moves while you watch it. */
-.views {
-  display: inline-flex;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-}
-
-.view-tab {
-  padding: var(--space-2) var(--space-5);
-  font-size: var(--text-sm);
-  background: none;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-}
-
-.view-tab[aria-pressed="true"] {
-  background: var(--panel-2);
-  color: var(--text);
-}
-
-.project-view {
-  padding: var(--space-8) var(--space-7) var(--space-11);
-  max-width: 1100px;
-}
-
-.project-head {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: var(--space-6);
-}
-
-.project-title {
-  margin: 0;
-  font-size: var(--text-2xl);
-  letter-spacing: 0.02em;
-}
-
-.project-where,
-.project-source {
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-
-.project-source {
-  margin-bottom: 18px;
-}
-
-.posture {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-6);
-}
-
-.posture-card {
-  padding: var(--space-7) var(--space-7);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel);
-}
-
-/* A Station whose harness is missing is dimmed as a whole — its permissions
-   are still true, but nothing is going to exercise them today. */
-.posture-card[data-available="false"] {
-  opacity: 0.75;
-}
-
-.posture-head {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
+.diagnostics .body {
   gap: var(--space-5);
 }
 
-.posture-id {
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-
-.posture-role {
-  padding: 1px var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-xs);
-  color: var(--muted);
-}
-
-.posture-harness,
-.posture-spend {
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-
-.posture-cap {
-  font-size: var(--text-xs);
-  padding: 1px var(--space-4);
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--line);
-  color: var(--muted);
-}
-
-.posture-cap[data-tone="warn"] {
-  color: var(--warn);
-  border-color: var(--warn);
-}
-
-.posture-cap[data-tone="over"] {
-  color: var(--bad);
-  border-color: var(--bad);
-}
-
-.posture-cap[data-tone="free"] {
-  color: var(--ok);
-}
-
-.posture-purpose {
-  margin: var(--space-4) 0 var(--space-1);
-  font-size: var(--text-md);
-}
-
-.posture-probe {
-  margin: 0 0 var(--space-5);
-  font-size: var(--text-sm);
-  color: var(--muted);
-}
-
-.posture-probe[data-ok="false"] {
-  color: var(--bad);
-}
-
-.posture-lines {
-  list-style: none;
+.diagnostics .body p {
   margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-3);
 }
 
-.posture-line {
-  display: grid;
-  grid-template-columns: 16px 1fr auto;
-  gap: var(--space-4);
-  align-items: baseline;
-  font-size: var(--text-sm);
+.diagnostics footer {
+  flex-wrap: wrap;
 }
 
-/* The glyph carries the meaning as well as the colour, so a reader who cannot
-   tell these apart can still tell a refusal from a permission. */
-.posture-mark {
-  text-align: center;
-  color: var(--dim);
-}
-
-.posture-line[data-tone="refused"] .posture-mark {
-  color: var(--bad);
-}
-
-.posture-line[data-tone="allowed"] .posture-mark {
-  color: var(--ok);
-}
-
-.posture-line[data-tone="unknown"] .posture-mark {
-  color: var(--warn);
-}
-
-.posture-by {
-  font-size: var(--text-xs);
-  color: var(--dim);
-  white-space: nowrap;
-}
-
-.posture-capnote {
-  margin: var(--space-5) 0 0;
-  font-size: var(--text-xs);
-  color: var(--dim);
-}
-
-.posture-empty {
-  display: grid;
-  gap: var(--space-6);
-  justify-items: start;
-  padding: var(--space-9) 0;
-  color: var(--muted);
-}
-
-@media (max-width: 560px) {
-  /* The attribution moves under its sentence rather than squeezing it. */
-  .posture-line {
-    grid-template-columns: 16px 1fr;
-  }
-
-  .posture-by {
-    grid-column: 2;
-    white-space: normal;
-  }
+.context-files th[scope="row"] {
+  overflow-wrap: anywhere;
 }

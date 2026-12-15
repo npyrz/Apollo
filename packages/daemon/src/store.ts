@@ -6,12 +6,20 @@
  *   run.json       prompt, stations, status, timestamps, cost totals
  *   events.jsonl   append-only RunEvent log
  *   diff.patch     unified diff, written at the end
+ *   rewind.patch   the run's own change, reversible (Step 60)
  * ```
  *
  * Files, not SQLite, and behind an interface so that stays a decision rather
  * than an assumption: a native module is the most reliable way to kill a
  * cross-platform Electron build, and `RunStore` is the seam that lets beta
  * swap in `node:sqlite` without touching a caller.
+ *
+ * **Step 52 took that swap, and this store stayed.** `store-sqlite.ts` is the
+ * default now — it answers `list(limit)` and `unfinished()` off an index
+ * rather than off `readdir` — but files remain a supported backend rather than
+ * a legacy one, because they are the format a stranger can read with `cat`
+ * when everything else has gone wrong. Both implementations are held to
+ * `RUN_STORE_CONTRACT`; see `store-contract.ts`.
  *
  * Two invariants this file exists to hold:
  *
@@ -52,6 +60,7 @@ export interface CreateRunInput {
   workspace: string;
   kind?: Run["kind"];
   cuesheetId?: string;
+  chat?: NonNullable<Run["chat"]>;
   stationIds?: string[];
 }
 
@@ -76,27 +85,39 @@ export interface RunDetailResponse {
   events: RunEvent[];
   /** Whether `GET /runs/:id/diff` will return a patch. */
   hasDiff: boolean;
+  /**
+   * Whether the run recorded its own change and so can be rewound. False for
+   * every run recorded before Step 60, for a run outside a git repository,
+   * and for one whose Stations could not write.
+   */
+  hasRewind: boolean;
 }
 
 /** Fields a non-terminal transition may set. */
 export interface RunUpdate {
+  application?: "applying" | "applied";
   status?: RunStatus;
   startedAt?: string;
   cost?: Cost;
 }
 
-/** What ends a run. `diff` is the patch text, written to `diff.patch`. */
+/**
+ * What ends a run. `diff` is the patch text, written to `diff.patch`;
+ * `rewind` is the run's own change, written to `rewind.patch` (Step 60).
+ */
 export interface FinishRunInput {
   status: RunStatus;
   result?: RunResultSummary;
   cost?: Cost;
   error?: string;
   diff?: string;
+  rewind?: string;
 }
 
 export interface RunStore {
   create(input: CreateRunInput): Promise<Run>;
   append(runId: RunId, event: RunEvent): Promise<void>;
+  metadata?(runId: RunId): Promise<Run | null>;
   get(runId: RunId): Promise<StoredRun | null>;
   /**
    * Just `diff.patch`, without reading the event log.
@@ -107,6 +128,11 @@ export interface RunStore {
    * document most viewings never expand. `null` means the run wrote no patch.
    */
   getDiff(runId: RunId): Promise<string | null>;
+  /**
+   * `rewind.patch`: the run's own change, as recorded for `POST .../rewind`.
+   * `null` when the run recorded none — see `RunDetailResponse.hasRewind`.
+   */
+  getRewind(runId: RunId): Promise<string | null>;
   /** Newest first. */
   list(limit?: number): Promise<Run[]>;
   finish(runId: RunId, input: FinishRunInput): Promise<Run>;
@@ -116,9 +142,88 @@ export interface RunStore {
    * opens every `events.jsonl` on disk just to render a row.
    */
   update(runId: RunId, patch: RunUpdate): Promise<Run>;
+  /**
+   * Every run still in a non-terminal state, at any age. Optional.
+   *
+   * `reconcileInterruptedRuns` wants exactly this question and the file store
+   * cannot answer it without reading every record ever written, which is why
+   * it scans a bounded window of recent runs instead and a run stranded
+   * further back stays `running` forever. A store with an index answers it
+   * outright; one without omits the method and keeps the bounded scan. Making
+   * it optional rather than mandatory is what keeps the file store a real
+   * choice instead of a crippled one.
+   */
+  unfinished?(): Promise<Run[]>;
+  /**
+   * Release whatever the store holds open. Optional, and idempotent.
+   *
+   * The file store needs nothing; a database connection does, and on Windows
+   * an open handle is not merely untidy — it makes the directory undeletable,
+   * which a test with a temp root discovers and a user upgrading in place
+   * discovers later.
+   */
+  close?(): Promise<void>;
 }
 
 export const ZERO_COST: Cost = { tokensIn: 0, tokensOut: 0 };
+
+/**
+ * What a fresh run record looks like, and what each transition does to it.
+ *
+ * These three live here rather than inside `createFileRunStore` because there
+ * are two stores now and this is the part they must agree on exactly: that
+ * `create` zeroes the cost, that `update` leaves the fields it was not given
+ * alone, and that `finish` without a cost keeps the one the run accumulated.
+ * A backend gets to choose where the bytes go; it does not get to choose what
+ * a transition means. Duplicating them would make the difference between the
+ * stores a matter of two implementations drifting rather than one changing.
+ *
+ * `exactOptionalPropertyTypes` is on throughout: assigning a possibly-absent
+ * value to an optional property is an error, so absent stays absent.
+ */
+export function newRunRecord(
+  input: CreateRunInput,
+  id: RunId,
+  createdAt: string,
+): Run {
+  return {
+    id,
+    kind: input.kind ?? "prompt",
+    status: "queued",
+    prompt: input.prompt,
+    ...(input.chat && { chat: input.chat }),
+    stationIds: input.stationIds ?? [],
+    workspace: input.workspace,
+    createdAt,
+    cost: { ...ZERO_COST },
+    ...(input.cuesheetId !== undefined && { cuesheetId: input.cuesheetId }),
+  };
+}
+
+export function applyRunUpdate(run: Run, patch: RunUpdate): Run {
+  return {
+    ...run,
+    ...(patch.application && { application: patch.application }),
+    ...(patch.status !== undefined && { status: patch.status }),
+    ...(patch.startedAt !== undefined && { startedAt: patch.startedAt }),
+    ...(patch.cost !== undefined && { cost: patch.cost }),
+  };
+}
+
+export function applyRunFinish(
+  run: Run,
+  input: FinishRunInput,
+  finishedAt: string,
+): Run {
+  return {
+    ...run,
+    status: input.status,
+    finishedAt,
+    cost: input.cost ?? run.cost,
+    ...(input.result !== undefined && { result: input.result }),
+    ...(input.error !== undefined && { error: input.error }),
+  };
+}
 
 export interface FileRunStoreOptions {
   /** Defaults to the real host; tests point `homedir` at a temp directory. */
@@ -219,19 +324,7 @@ export function createFileRunStore(
     async create(input) {
       const createdAt = now().toISOString();
       const id = newId(now());
-      const run: Run = {
-        id,
-        kind: input.kind ?? "prompt",
-        status: "queued",
-        prompt: input.prompt,
-        stationIds: input.stationIds ?? [],
-        workspace: input.workspace,
-        createdAt,
-        cost: { ...ZERO_COST },
-        // `exactOptionalPropertyTypes` is on: assigning a possibly-undefined
-        // value to an optional property is an error, so absent means absent.
-        ...(input.cuesheetId !== undefined && { cuesheetId: input.cuesheetId }),
-      };
+      const run = newRunRecord(input, id, createdAt);
 
       return serialize(id, async () => {
         await mkdir(dir(id), { recursive: true });
@@ -256,12 +349,7 @@ export function createFileRunStore(
 
     async update(runId, patch) {
       return serialize(runId, () =>
-        patchRun(runId, (run) => ({
-          ...run,
-          ...(patch.status !== undefined && { status: patch.status }),
-          ...(patch.startedAt !== undefined && { startedAt: patch.startedAt }),
-          ...(patch.cost !== undefined && { cost: patch.cost }),
-        })),
+        patchRun(runId, (run) => applyRunUpdate(run, patch)),
       );
     },
 
@@ -270,16 +358,19 @@ export function createFileRunStore(
         if (input.diff !== undefined) {
           await writeFile(join(dir(runId), "diff.patch"), input.diff, "utf8");
         }
-        return patchRun(runId, (run) => ({
-          ...run,
-          status: input.status,
-          finishedAt: now().toISOString(),
-          cost: input.cost ?? run.cost,
-          ...(input.result !== undefined && { result: input.result }),
-          ...(input.error !== undefined && { error: input.error }),
-        }));
+        if (input.rewind !== undefined) {
+          await writeFile(
+            join(dir(runId), "rewind.patch"),
+            input.rewind,
+            "utf8",
+          );
+        }
+        const finishedAt = now().toISOString();
+        return patchRun(runId, (run) => applyRunFinish(run, input, finishedAt));
       });
     },
+
+    metadata: readRun,
 
     async get(runId) {
       const run = await readRun(runId);
@@ -292,6 +383,11 @@ export function createFileRunStore(
     async getDiff(runId) {
       if (!isRunId(runId)) return null;
       return (await readOptional(join(dir(runId), "diff.patch"))) ?? null;
+    },
+
+    async getRewind(runId) {
+      if (!isRunId(runId)) return null;
+      return (await readOptional(join(dir(runId), "rewind.patch"))) ?? null;
     },
 
     async list(limit) {

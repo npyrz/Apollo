@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import path from "node:path";
+import { macToolPath } from "./tool-path.js";
 import {
   DEFAULT_DEV_SERVER,
   bridgeArguments,
@@ -7,12 +8,36 @@ import {
   devServerUrl,
   parseDaemonPort,
   staysInApp,
+  BROWSER_PARTITION,
+  isWebUrl,
+  webviewAllowed,
 } from "./launch.js";
 import {
   assetCandidates,
+  grammarsDir,
   trayIconName,
   uiIndexCandidates,
 } from "./resources.js";
+
+describe("macOS tool discovery", () => {
+  it("adds common CLI installs to a Finder PATH and keeps shell choices first", () => {
+    const home = "/Users/Mac User";
+    const path = "/custom/bin:/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin";
+    const result = macToolPath(path, home, "arm64");
+    expect(result.split(":")).toEqual([
+      ...path.split(":"),
+      home + "/.local/bin",
+      "/opt/homebrew/bin",
+    ]);
+    expect(macToolPath(result, home, "arm64")).toBe(result);
+  });
+
+  it("retains the system tools on an Intel Mac with no inherited PATH", () => {
+    expect(macToolPath(undefined, "/Users/A", "x64")).toBe(
+      "/usr/bin:/bin:/usr/sbin:/sbin:/Users/A/.local/bin:/usr/local/bin",
+    );
+  });
+});
 
 describe("daemon port hand-off", () => {
   it("round-trips the bound port through argv", () => {
@@ -216,5 +241,55 @@ describe("staysInApp", () => {
 
   it("refuses what is not a URL at all", () => {
     expect(staysInApp("not a url", DEFAULT_DEV_SERVER)).toBe(false);
+  });
+});
+
+describe("grammarsDir", () => {
+  it("is beside the bundle from a checkout, where build.mjs copies it", () => {
+    expect(
+      grammarsDir({
+        packaged: false,
+        dirname: "/repo/packages/desktop/dist",
+        resourcesPath:
+          "/node_modules/electron/dist/Electron.app/Contents/Resources",
+        path: path.posix,
+      }),
+    ).toBe("/repo/packages/desktop/dist/grammars");
+  });
+
+  it("is an unpacked resource once packaged, never inside the asar", () => {
+    const dir = grammarsDir({
+      packaged: true,
+      dirname: "C:\\Program Files\\Cuesheet\\resources\\app.asar\\dist",
+      resourcesPath: "C:\\Program Files\\Cuesheet\\resources",
+      path: path.win32,
+    });
+    expect(dir).toBe("C:\\Program Files\\Cuesheet\\resources\\grammars");
+    expect(dir).not.toContain("app.asar");
+  });
+});
+
+describe("browser panel webview guard", () => {
+  it("admits only the panel's partition and web pages", () => {
+    const partition = BROWSER_PARTITION;
+    expect(webviewAllowed({ partition, src: "https://www.google.com" })).toBe(
+      true,
+    );
+    expect(webviewAllowed({ partition, src: "http://localhost:5173/" })).toBe(
+      true,
+    );
+    expect(webviewAllowed({ partition })).toBe(true);
+    expect(webviewAllowed({ partition, src: "about:blank" })).toBe(true);
+    expect(webviewAllowed({ partition, src: "file:///C:/secrets" })).toBe(
+      false,
+    );
+    expect(webviewAllowed({ partition, src: "javascript:alert(1)" })).toBe(
+      false,
+    );
+    expect(webviewAllowed({ src: "https://www.google.com" })).toBe(false);
+    expect(
+      webviewAllowed({ partition: "persist:other", src: "https://x.test" }),
+    ).toBe(false);
+    expect(isWebUrl("chrome://settings")).toBe(false);
   });
 });

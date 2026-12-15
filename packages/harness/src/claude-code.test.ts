@@ -21,11 +21,13 @@ import { checkPath, type Station } from "@cuesheet/core";
 import {
   buildArgs,
   claudeCodeHarness,
+  claudeConnectorArgs,
   createClaudeCodeHarness,
   createStreamState,
   observedStation,
   mapRateLimit,
   mapStreamEvent,
+  mergeUsage,
   parseVersion,
 } from "./claude-code.js";
 import { exerciseHarness } from "./contract.js";
@@ -93,10 +95,37 @@ describe("buildArgs", () => {
     expect(buildArgs(station({ model: undefined }))).not.toContain("--model");
   });
 
+  it("passes the coordinator's effort through, and omits it when unset", () => {
+    expect(buildArgs(station({ effort: "high" })).join(" ")).toContain(
+      "--effort high",
+    );
+    expect(buildArgs(station())).not.toContain("--effort");
+  });
+
   it("never puts the prompt in argv", () => {
     // The prompt is text the user typed; on Windows a `.cmd` is routed through
     // `cmd.exe`, and argv is where quoting bugs become injection bugs.
     expect(buildArgs(station()).join(" ")).not.toContain("prompt");
+  });
+});
+
+describe("Commons connector registration", () => {
+  it("registers the daemon as a user-scoped HTTP MCP server", () => {
+    expect(
+      claudeConnectorArgs({
+        name: "cuesheet-commons",
+        url: "http://127.0.0.1:7373/mcp",
+      }),
+    ).toEqual([
+      "mcp",
+      "add",
+      "--scope",
+      "user",
+      "--transport",
+      "http",
+      "cuesheet-commons",
+      "http://127.0.0.1:7373/mcp",
+    ]);
   });
 });
 
@@ -118,6 +147,21 @@ describe("mapping a captured stream", () => {
       .map((e) => e.chunk)
       .join("");
     expect(text).toContain("greeting.txt");
+  });
+
+  it("reports the resolved model as an event, never as answer text", () => {
+    const state = createStreamState(station());
+    const events = mapStreamEvent(
+      { type: "system", subtype: "init", model: "claude-test-1" },
+      state,
+    );
+    expect(events).toEqual([
+      { t: "tool", name: "agent.model", input: { model: "claude-test-1" } },
+    ]);
+    const { events: all } = mapAll();
+    expect(
+      all.some((e) => e.t === "text" && e.chunk.startsWith("Started ")),
+    ).toBe(false);
   });
 
   it("drops thinking blocks", () => {
@@ -142,7 +186,10 @@ describe("mapping a captured stream", () => {
 
   it("turns a tool_use into a tool event and a file event", () => {
     const { events } = mapAll();
-    const tool = events.find((e) => e.t === "tool");
+    // The first *call*: `agent.model` from the init line precedes it.
+    const tool = events.find(
+      (e) => e.t === "tool" && !e.name.startsWith("agent."),
+    );
     expect(tool).toMatchObject({ t: "tool", name: "Write" });
     const file = events.find((e) => e.t === "file");
     expect(file).toMatchObject({ t: "file", op: "write" });
@@ -383,7 +430,55 @@ describe("usage()", () => {
     // Not a bug and not a zero: the CLI reports limits only from inside a run,
     // so a harness that has not run has genuinely nothing to report. The
     // daemon turns this into an explicit `unknown` row.
-    expect(await createClaudeCodeHarness().usage()).toEqual([]);
+    // `usageFile: null` so this never reads the developer's real relay file.
+    expect(await createClaudeCodeHarness({ usageFile: null }).usage()).toEqual(
+      [],
+    );
+  });
+
+  it("reads what the status-line relay measured", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "cuesheet-cc-usage-"));
+    const file = path.join(dir, "claude-code.json");
+    const resets = Math.floor(Date.now() / 1000) + 3600;
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        seenAt: new Date().toISOString(),
+        rate_limits: {
+          five_hour: { used_percentage: 50, resets_at: resets },
+        },
+      }),
+    );
+    expect(
+      await createClaudeCodeHarness({ usageFile: file }).usage(),
+    ).toMatchObject([{ window: "five_hour", state: "measured", used: 0.5 }]);
+  });
+
+  it("merges one row per window, and a measurement outlives a newer status", () => {
+    const old = "2026-01-01T00:00:00.000Z";
+    const recent = "2026-01-01T01:00:00.000Z";
+    // The case every Cuesheet run produces: the run's overheard status is
+    // newer than the relay, and must not replace the bar with "not blocked".
+    expect(
+      mergeUsage(
+        [{ window: "five_hour", state: "measured", used: 0.4, seenAt: old }],
+        [
+          { window: "five_hour", state: "not-blocked", seenAt: recent },
+          { window: "five_hour overage", state: "not-blocked", seenAt: recent },
+        ],
+      ),
+    ).toEqual([
+      { window: "five_hour", state: "measured", used: 0.4, seenAt: old },
+      { window: "five_hour overage", state: "not-blocked", seenAt: recent },
+    ]);
+    // A run that later overheard overage knows more than an older relay.
+    expect(
+      mergeUsage(
+        [{ window: "five_hour", state: "measured", used: 0.4, seenAt: old }],
+        [{ window: "five_hour", state: "measured", used: 1, seenAt: recent }],
+      ),
+    ).toMatchObject([{ used: 1 }]);
   });
 
   it("answers with what the stream said, stamped with when it said it", () => {

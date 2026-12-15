@@ -28,7 +28,9 @@ import { parseVerdict, type Station } from "@cuesheet/core";
 import {
   buildArgs,
   codexHarness,
+  codexConnectorArgs,
   createCodexState,
+  createCodexHarness,
   isTransportNoise,
   mapCodexEvent,
   parseVersion,
@@ -107,7 +109,9 @@ describe("the harness itself", () => {
   it("reports no usage window rather than inventing one", async () => {
     // Codex's stream carries token counts but nothing about plan windows. A
     // fabricated 0% on the limits strip is worse than an absent row.
-    expect(await codexHarness.usage()).toEqual([]);
+    expect(
+      await createCodexHarness({ bin: "cuesheet-missing-codex" }).usage(),
+    ).toEqual([]);
   });
 });
 
@@ -135,6 +139,30 @@ describe("buildArgs", () => {
     expect(buildArgs(station({ model: "gpt-5" }))).toContain("gpt-5");
   });
 
+  it("never reaches full access from a role, only when asked per turn", () => {
+    for (const role of ["engineer", "reviewer", "worker"] as const)
+      expect(buildArgs(station({ role })).join(" ")).not.toContain("danger");
+    expect(buildArgs(station(), "danger-full-access")).toContain(
+      "danger-full-access",
+    );
+  });
+  it("attaches images in the single-value form, keeping stdin last", () => {
+    const args = buildArgs(station(), undefined, [
+      "C:\\up\\a b.png",
+      "/up/c.jpg",
+    ]);
+    expect(args).toContain("--image=C:\\up\\a b.png");
+    expect(args).toContain("--image=/up/c.jpg");
+    expect(args.at(-1)).toBe("-");
+    expect(args).not.toContain("--image");
+  });
+  it("maps effort onto Codex's reasoning setting, before the stdin marker", () => {
+    expect(buildArgs(station())).not.toContain("-c");
+    const args = buildArgs(station({ effort: "max" }));
+    expect(args).toContain("model_reasoning_effort=xhigh");
+    expect(args.at(-1)).toBe("-");
+  });
+
   it("cannot put the prompt in argv, because it is never given one", () => {
     // The injection guard, enforced by the signature rather than by care:
     // `buildArgs` takes a Station and no brief, so there is no argument for a
@@ -145,6 +173,23 @@ describe("buildArgs", () => {
     const args = buildArgs(station());
     expect(args.at(-1)).toBe("-");
     expect(args).not.toContain("--prompt");
+  });
+});
+
+describe("Commons connector registration", () => {
+  it("uses Codex's URL form rather than editing config.toml itself", () => {
+    expect(
+      codexConnectorArgs({
+        name: "cuesheet-commons",
+        url: "http://127.0.0.1:7373/mcp",
+      }),
+    ).toEqual([
+      "mcp",
+      "add",
+      "cuesheet-commons",
+      "--url",
+      "http://127.0.0.1:7373/mcp",
+    ]);
   });
 });
 

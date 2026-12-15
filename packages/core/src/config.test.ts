@@ -1,16 +1,21 @@
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  CONFIG_VERSION,
   ConfigError,
+  ConfigTooNewError,
   DEFERRED_TABLES,
   configSearchPaths,
   isGateRef,
+  isHookRef,
   loadConfig,
+  loadConfigFrom,
   parseConfig,
+  resolveStationWorkspaces,
 } from "./config.js";
 import type { HostEnv } from "./paths.js";
 
@@ -57,16 +62,32 @@ describe("the reference config example", () => {
     });
   });
 
-  it("keeps cues and gate references in one ordered list", () => {
+  it("keeps Station, hook and gate cues in one ordered list", () => {
     const ship = loaded.config.cuesheet["ship"];
-    expect(ship?.cues).toHaveLength(4);
-    expect(ship?.cues.map(isGateRef)).toEqual([false, false, true, false]);
-    expect(ship?.cues[1]).toMatchObject({
+    // Step 61 put a hook between the engineer and the reviewer, so a formatter
+    // runs before the review reads the code.
+    expect(ship?.cues).toHaveLength(5);
+    expect(ship?.cues.map(isGateRef)).toEqual([
+      false,
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(ship?.cues.map(isHookRef)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(ship?.cues[1]).toEqual({ hook: "format" });
+    expect(ship?.cues[2]).toMatchObject({
       station: "codex-review",
       action: "review",
       mode: "adversarial",
     });
-    expect(ship?.cues[2]).toEqual({ gate: "default" });
+    expect(ship?.cues[3]).toEqual({ gate: "default" });
   });
 
   it("warns about every table it does not implement, and keeps them verbatim", () => {
@@ -95,6 +116,18 @@ describe("the reference config example", () => {
       block_at: 0.97,
       when_capped: { opus: "backup-engineer" },
     });
+  });
+
+  it("defaults Commons captures to the approval inbox", () => {
+    expect(loaded.deferred["commons"]).toBeUndefined();
+    expect(loaded.config.commons.approval).toBe("inbox");
+    expect(
+      loaded.warnings.some(
+        ({ table, message }) =>
+          table === "commons" &&
+          message.includes("preserved but not implemented"),
+      ),
+    ).toBe(true);
   });
 
   it("parses the gate the ship cuesheet references", () => {
@@ -131,12 +164,14 @@ cues = [{ station = "opus", action = "implement" }, { gate = "nope" }]
 });
 
 describe("the README's compact config example", () => {
-  it("parses without warnings about missing Stations or Gates", () => {
+  it("configures the documented workspace permissions for chat routing", () => {
     const loaded = parseConfig(
       documentedConfigBlock("README.md", "Configuration"),
       "README.md",
     );
-    expect(loaded.config.cuesheet["ship"]?.cues).toHaveLength(3);
+    expect(loaded.config.station).toMatchObject([
+      { id: "builder", role: "engineer", paths: ["src/**", "tests/**"] },
+    ]);
     expect(
       loaded.warnings.filter(({ table }) =>
         ["station", "cuesheet", "gate"].includes(table ?? ""),
@@ -162,6 +197,16 @@ cues = [{ station = "opus", action = "patch", require_failing_test = true }]
 });
 
 describe("validation", () => {
+  it("requires an explicit valid Commons approval policy", () => {
+    expect(parseConfig("").config.commons.approval).toBe("inbox");
+    expect(
+      parseConfig('[commons]\napproval = "auto"').config.commons.approval,
+    ).toBe("auto");
+    expect(() => parseConfig('[commons]\napproval = "always"')).toThrow(
+      /commons\.approval/,
+    );
+  });
+
   it("rejects an unknown role, naming the field", () => {
     const bad = `
 [[station]]
@@ -272,6 +317,119 @@ describe("resolution order", () => {
   });
 });
 
+describe("Station workspace resolution (Step 64)", () => {
+  const stations = `
+[[station]]
+id = "here"
+harness = "mock"
+role = "engineer"
+workspace = "."
+
+[[station]]
+id = "nested"
+harness = "mock"
+role = "engineer"
+workspace = "packages/api"
+
+[[station]]
+id = "tilde"
+harness = "mock"
+role = "engineer"
+workspace = "~/code/other"
+
+[[station]]
+id = "absolute"
+harness = "mock"
+role = "engineer"
+workspace = "/srv/elsewhere/./x"
+
+[[station]]
+id = "unbound"
+harness = "mock"
+role = "engineer"
+`;
+
+  function workspaces(loaded: ReturnType<typeof parseConfig>) {
+    return Object.fromEntries(
+      loaded.config.station.map((s) => [s.id, s.workspace]),
+    );
+  }
+
+  it("resolves relative paths against the base and leaves others verbatim", () => {
+    const posix: HostEnv = { platform: "linux", homedir: "/home/noah" };
+    const loaded = resolveStationWorkspaces(
+      parseConfig(stations),
+      "/work/web",
+      posix,
+    );
+    expect(workspaces(loaded)).toEqual({
+      here: "/work/web",
+      nested: "/work/web/packages/api",
+      // Verbatim, not expanded or normalized: every consumer already expands
+      // `~`, and the published profiles record the `/stations` answer as
+      // written.
+      tilde: "~/code/other",
+      absolute: "/srv/elsewhere/./x",
+      unbound: undefined,
+    });
+  });
+
+  it("uses Windows semantics when the host is Windows", () => {
+    const win: HostEnv = { platform: "win32", homedir: "C:\\Users\\noah" };
+    const loaded = resolveStationWorkspaces(
+      parseConfig(
+        stations +
+          `\n[[station]]\nid = "drive"\nharness = "mock"\nrole = "engineer"\nworkspace = "D:\\\\repo"\n` +
+          `\n[[station]]\nid = "backslash-tilde"\nharness = "mock"\nrole = "engineer"\nworkspace = "~\\\\code"\n`,
+      ),
+      "C:\\work\\web",
+      win,
+    );
+    expect(workspaces(loaded)).toMatchObject({
+      here: "C:\\work\\web",
+      nested: "C:\\work\\web\\packages\\api",
+      tilde: "~/code/other",
+      // Rooted on the current drive is absolute to `path.win32`, so it is
+      // the operator's own choice, not something to re-root at the project.
+      absolute: "/srv/elsewhere/./x",
+      drive: "D:\\repo",
+      "backslash-tilde": "~\\code",
+    });
+  });
+
+  it("does not rewrite the parsed config or the file it came from", async () => {
+    const parsed = parseConfig(stations);
+    resolveStationWorkspaces(parsed, "/work/web", {
+      platform: "linux",
+      homedir: "/home/noah",
+    });
+    expect(parsed.config.station[0]?.workspace).toBe(".");
+  });
+
+  it("resolves a registry-stored config against the project root, not its own directory", async () => {
+    const home = await realpath(
+      await mkdtemp(path.join(tmpdir(), "cuesheet-home-")),
+    );
+    const root = path.join(home, "repo");
+    const stored = path.join(home, ".cuesheet", "projects", "repo-abc123");
+    await mkdir(root, { recursive: true });
+    await mkdir(stored, { recursive: true });
+    await writeFile(
+      path.join(stored, "cuesheet.toml"),
+      `[[station]]\nid = "a"\nharness = "mock"\nrole = "engineer"\nworkspace = "."\n`,
+    );
+
+    const loaded = await loadConfigFrom(
+      [path.join(root, "cuesheet.toml"), path.join(stored, "cuesheet.toml")],
+      root,
+      { platform: process.platform, homedir: home },
+    );
+
+    expect(loaded.sourcePath).toBe(path.join(stored, "cuesheet.toml"));
+    expect(loaded.config.station[0]?.workspace).toBe(root);
+  });
+});
+
 describe("a UTF-8 BOM", () => {
   const BOM = "\uFEFF";
 
@@ -293,5 +451,105 @@ describe("a UTF-8 BOM", () => {
     const toml = `${BOM}[desk]\nname = "a${BOM}b"\n`;
     const loaded = parseConfig(toml, "/cuesheet.toml");
     expect(loaded.config.desk?.name).toBe(`a${BOM}b`);
+  });
+});
+
+describe("the config version", () => {
+  const station = `[[station]]\nid = "opus"\nharness = "claude-code"\nrole = "engineer"\nworkspace = "/ws"\n`;
+
+  it("treats an absent version as the format every released build wrote", () => {
+    const loaded = parseConfig(station);
+    expect(loaded.config.station).toHaveLength(1);
+    expect(loaded.warnings).toEqual([]);
+  });
+
+  it("accepts the current version without calling it an unknown table", () => {
+    const loaded = parseConfig(
+      `version = ${String(CONFIG_VERSION)}\n${station}`,
+    );
+    expect(loaded.config.station).toHaveLength(1);
+    expect(loaded.warnings).toEqual([]);
+    expect(loaded.deferred).toEqual({});
+  });
+
+  it("refuses a config written by a newer build, and says that is what it is", () => {
+    const text = `version = ${String(CONFIG_VERSION + 1)}\n${station}`;
+    expect(() => parseConfig(text, "/p/cuesheet.toml")).toThrow(
+      ConfigTooNewError,
+    );
+    expect(() => parseConfig(text, "/p/cuesheet.toml")).toThrow(
+      /newer version of Cuesheet/,
+    );
+  });
+
+  it("refuses for being newer before the schema can refuse for anything else", () => {
+    // A newer format will contain things this build cannot validate. The
+    // operator needs "upgrade", not a list of fields that look like typos.
+    const text = `version = ${String(CONFIG_VERSION + 1)}\n[[station]]\nid = "x"\nrole = "from-the-future"\n`;
+    expect(() => parseConfig(text)).toThrow(ConfigTooNewError);
+  });
+
+  it.each(["0", "1.5", '"1"', "-1"])(
+    "rejects version = %s as malformed rather than too new",
+    (value) => {
+      let caught: unknown;
+      try {
+        parseConfig(`version = ${value}\n${station}`);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(ConfigError);
+      expect(caught).not.toBeInstanceOf(ConfigTooNewError);
+    },
+  );
+});
+
+describe("hook cues (Step 61)", () => {
+  const station = `
+[[station]]
+id = "opus"
+harness = "claude-code"
+role = "engineer"
+workspace = "/tmp/api"
+`;
+
+  it("parses a hook table with its defaults, and the cue that names it", () => {
+    const { config, warnings } = parseConfig(`${station}
+[hook.format]
+command = ["npx", "prettier", "--write", "."]
+
+[cuesheet.ship]
+cues = [{ station = "opus", action = "implement" }, { hook = "format" }]
+`);
+    expect(config.hook["format"]).toEqual({
+      command: ["npx", "prettier", "--write", "."],
+      timeout_seconds: 300,
+      on_failure: "fail",
+    });
+    expect(config.cuesheet["ship"]?.cues[1]).toEqual({ hook: "format" });
+    expect(warnings).toEqual([]);
+  });
+
+  it("refuses a command written as a string, because nothing is run through a shell", () => {
+    expect(() =>
+      parseConfig(`${station}
+[hook.format]
+command = "npx prettier --write ."
+`),
+    ).toThrow(ConfigError);
+  });
+
+  it("warns about a cue naming a hook that does not exist", () => {
+    const { warnings } = parseConfig(`${station}
+[cuesheet.ship]
+cues = [{ station = "opus", action = "implement" }, { hook = "nope" }]
+`);
+    expect(
+      warnings.some((w) => w.message.includes('unknown hook "nope"')),
+    ).toBe(true);
+    // And does not mistake it for a Station cue.
+    expect(warnings.some((w) => w.message.includes("unknown station"))).toBe(
+      false,
+    );
   });
 });

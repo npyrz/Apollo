@@ -7,7 +7,9 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "cuesheetd": "./dist/main.js"
+    "cuesheetd": "./dist/main.js",
+    "cuesheet-worker": "./dist/ollama-worker.js",
+    "cuesheet-receiver": "./dist/transfer-receiver.js"
   },
   "exports": {
     ".": {
@@ -16,10 +18,11 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "grammars"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node -e \"import('node:fs').then(m=>process.platform!=='win32'&&m.chmodSync('dist/main.js',0o755))\"",
+    "build": "tsc -p tsconfig.build.json && node -e \"import('node:fs').then(m=>process.platform!=='win32'&&['dist/main.js','dist/ollama-worker.js','dist/transfer-receiver.js'].forEach(f=>m.chmodSync(f,0o755)))\"",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "clean": "node -e \"import('node:fs').then(m=>m.rmSync('dist',{recursive:true,force:true}))\""
   },
@@ -27,7 +30,10 @@
     "@cuesheet/core": "*",
     "@cuesheet/harness": "*",
     "@fastify/websocket": "^11.3.0",
-    "fastify": "^5.12.3"
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "fastify": "^5.12.3",
+    "web-tree-sitter": "0.27.0",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@types/ws": "^8.18.1",

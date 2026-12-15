@@ -318,18 +318,27 @@ describe("stopping a run mid-flight", () => {
     await spawnRun("git", ["add", "-A"], { cwd: workspace });
     await spawnRun("git", ["commit", "-qm", "init"], { cwd: workspace });
 
-    // Writes first, then blocks until aborted and rejects — the throwing path.
+    // File visibility precedes resolution of workspace.write(), so polling the
+    // file can send stop before this fixture subscribes to abort. Wait for the
+    // harness's actual cancellation boundary instead of a filesystem side effect.
+    let readyToStop!: () => void;
+    const waitingForAbort = new Promise<void>((resolve) => {
+      readyToStop = resolve;
+    });
     const writeThenHang: Harness = {
       ...createMockHarness({ standby: false }),
       id: "mock",
       async run(ctx) {
         await ctx.workspace.write("partial-work.txt", "half a thought\n");
         await new Promise<never>((_resolve, reject) => {
-          ctx.signal.addEventListener("abort", () => {
+          const onAbort = () => {
             const error = new Error("The run was stopped.");
             error.name = "AbortError";
             reject(error);
-          });
+          };
+          if (ctx.signal.aborted) onAbort();
+          else ctx.signal.addEventListener("abort", onAbort, { once: true });
+          readyToStop();
         });
         return {};
       },
@@ -344,16 +353,12 @@ describe("stopping a run mid-flight", () => {
     ).json()) as { runId: string };
 
     await waitForStatus(url, runId, "running");
-    // Wait for the write to actually land, so the diff is not empty by timing.
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      try {
-        await readFile(path.join(workspace, "partial-work.txt"), "utf8");
-        break;
-      } catch {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-    }
-    await post(`${url}/runs/${runId}/stop`);
+    await waitingForAbort;
+    expect(
+      await readFile(path.join(workspace, "partial-work.txt"), "utf8"),
+    ).toBe("half a thought\n");
+    const stopped = await post(`${url}/runs/${runId}/stop`);
+    expect(stopped.status).toBe(200);
 
     const stored = await waitForRun(url, runId);
     expect(stored.run.status).toBe("stopped");
@@ -727,5 +732,46 @@ ${when}
     // are capped" while `when_capped` is configured and silent is a refusal
     // somebody spends an afternoon on.
     expect(body.routing?.[0]).toContain("cannot stand in for");
+  });
+});
+
+/**
+ * Step 61: memory provenance is decided by what the harness declares, not by
+ * its id. Before, only ids `claude-code` and `codex` got it, so a third-party
+ * harness that registered the MCP connector could never be told whose run it
+ * was. Nothing tested that block at all, which is how the id check survived.
+ */
+describe("memory provenance in the brief", () => {
+  async function briefFor(connectsMcp: boolean | undefined): Promise<string> {
+    const briefs: string[] = [];
+    const harness: Harness = {
+      ...createMockHarness({ standby: false }),
+      // Not a built-in id, on purpose.
+      id: "mock",
+      vendor: "third-party",
+      ...(connectsMcp !== undefined && { connectsMcp }),
+      async run(ctx) {
+        briefs.push(ctx.brief);
+        return { status: "done" };
+      },
+    };
+    const url = await bootProject(
+      harnessRuntime({ registry: createHarnessRegistry([harness]) }),
+    );
+    const response = await post(`${url}/runs`, { prompt: "remember this" });
+    const { runId } = (await response.json()) as { runId: string };
+    await waitForRun(url, runId);
+    return briefs[0] ?? "";
+  }
+
+  it("is given to a harness that declares it connects to MCP", async () => {
+    const brief = await briefFor(true);
+    expect(brief).toContain("<Cuesheet memory context>");
+    expect(brief).toContain("station fake");
+    expect(brief.endsWith("remember this")).toBe(true);
+  });
+
+  it("is not given to one that does not say", async () => {
+    expect(await briefFor(undefined)).toBe("remember this");
   });
 });

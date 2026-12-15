@@ -38,6 +38,37 @@ export type {
 } from "./store.js";
 
 export {
+  openSqliteRunStore,
+  sqliteAvailable,
+  RUNS_DB_FILENAME,
+  RUNS_SCHEMA_VERSION,
+  RUNS_SCHEMA_MIGRATIONS,
+  SqliteUnavailableError,
+  RunsSchemaTooNewError,
+} from "./store-sqlite.js";
+export type {
+  SqliteRunStore,
+  SqliteRunStoreOptions,
+  RunsMigration,
+  RunsSchemaMigration,
+} from "./store-sqlite.js";
+
+export {
+  openRunStore,
+  resolveRunStoreBackend,
+  DEFAULT_RUN_STORE_BACKEND,
+  RunStoreRequiresSqliteError,
+  RUN_STORE_ENV_VAR,
+} from "./store-backend.js";
+export type { RunStoreBackend, OpenRunStoreOptions } from "./store-backend.js";
+
+// The contract both stores are held to, exported for the same reason the
+// harness contract is: a backend written outside this repo should be able to
+// check itself without reading ours.
+export { RUN_STORE_CONTRACT } from "./store-contract.js";
+export type { RunStoreCheck } from "./store-contract.js";
+
+export {
   reconcileInterruptedRuns,
   INTERRUPTED_REASON,
   RECONCILE_SCAN_LIMIT,
@@ -73,13 +104,34 @@ export { createStandbyRegistry, StandbyAbandonedError } from "./standby.js";
 export type { StandbyRegistry, OpenStandby } from "./standby.js";
 
 export { describeStations, unprobed, unknownRoles } from "./stations.js";
-export { createCommonsStore, CommonsError } from "./commons.js";
+export {
+  auditContext,
+  generatedBytes,
+  unknownContext,
+  BRIEF_SOURCE_ID,
+} from "./context.js";
+export type { ContextAuditOptions, HarnessContext } from "./context.js";
+export {
+  createCommonsStore,
+  CommonsError,
+  CommonsSyncError,
+} from "./commons.js";
 export type {
+  CommonsHistory,
   CommonsStore,
   CommonsOptions,
+  CommonsSyncResult,
+  CommonsSyncStatus,
   CommonsWrite,
   WriteFactInput,
 } from "./commons.js";
+
+export { createCommonsInbox, CommonsInboxError } from "./commons-inbox.js";
+export type {
+  CommonsInbox,
+  CommonsInboxOptions,
+  CaptureMemoryInput,
+} from "./commons-inbox.js";
 
 export {
   createCommonsProjector,
@@ -134,3 +186,25 @@ export {
 export type { DaemonLock, HealthResponse } from "./lockfile.js";
 
 export { DAEMON_VERSION } from "./version.js";
+export type { UpdateService, UpdateStatus } from "./updates.js";
+
+export { createDiagnostics } from "./diagnostics.js";
+export type { Diagnostics } from "./diagnostics.js";
+
+export {
+  createSourceUpdates,
+  inspectSourceUpdate,
+  applySourceUpdate,
+} from "./source-updates.js";
+export type { SourceUpdateOptions } from "./source-updates.js";
+
+export {
+  createRepoMapper,
+  defaultGrammarsDir,
+  defaultRuntimeWasm,
+  pythonSymbols,
+  scriptSymbols,
+} from "./repomap.js";
+export type { RepoMapper, RepoMapperOptions } from "./repomap.js";
+
+export { configureUserOllama } from "./user-profile.js";

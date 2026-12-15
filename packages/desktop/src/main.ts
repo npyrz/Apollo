@@ -31,14 +31,18 @@ import {
   Tray,
 } from "electron";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
-import type { EventBus } from "@cuesheet/daemon";
+import { join, resolve } from "node:path";
+import type { Diagnostics, EventBus, UpdateStatus } from "@cuesheet/daemon";
+import { autoUpdater } from "electron-updater";
+import { createDesktopUpdates, type DesktopUpdates } from "./updates.js";
 import {
   ACTIVE_PROJECT_CHANNEL,
   bridgeArguments,
   CHOOSE_DIRECTORY_CHANNEL,
   devServerUrl,
+  isWebUrl,
   staysInApp,
+  webviewAllowed,
 } from "./launch.js";
 import {
   parseActiveProject,
@@ -49,10 +53,12 @@ import {
 } from "./project.js";
 import {
   assetCandidates,
+  grammarsDir,
   trayIconName,
   uiIndexCandidates,
 } from "./resources.js";
 import { summarise } from "./summary.js";
+import { macToolPath } from "./tool-path.js";
 
 /**
  * The app's identity, and it must equal `appId` in `electron-builder.yml`.
@@ -67,6 +73,8 @@ const APP_ID = "io.github.npyrz.cuesheet";
 
 /** How long a clean shutdown gets before the app quits regardless. */
 const SHUTDOWN_TIMEOUT_MS = 5_000;
+// Replaced by the bundler only for the signed main-branch release path.
+declare const CUESHEET_UPDATES_ENABLED: boolean;
 app.setAppUserModelId(APP_ID);
 
 /**
@@ -93,10 +101,13 @@ interface DaemonConnection {
   close(): Promise<void>;
 }
 
+let diagnostics: Diagnostics | undefined;
 let daemon: DaemonConnection | null = null;
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+let updates: DesktopUpdates | undefined;
+let updateTimer: ReturnType<typeof setInterval> | undefined;
 
 /**
  * The project the Desk says it is showing, or `null` for the launch surface.
@@ -117,15 +128,46 @@ let activeProject: ActiveProject | null = null;
  * every client can find the daemon, and the app is a client.
  */
 async function connectDaemon(): Promise<DaemonConnection> {
-  const { startDaemon, harnessRuntime, PortInUseError, findRunningDaemon } =
-    await import("@cuesheet/daemon");
+  const {
+    startDaemon,
+    harnessRuntime,
+    configureUserOllama,
+    PortInUseError,
+    findRunningDaemon,
+    createDiagnostics,
+    createSourceUpdates,
+  } = await import("@cuesheet/daemon");
 
+  const { hostEnv } = await import("@cuesheet/core");
+  diagnostics = createDiagnostics(hostEnv());
   try {
     // The library's defaults are inert so its own tests stay offline and
     // free. `harnessRuntime()` is where the app opts into real harnesses —
     // the same one line `cuesheetd`'s `main.ts` uses, so the two embedders
     // cannot drift.
-    const handle = await startDaemon({ ...harnessRuntime() });
+    const grammars = grammarsDir({
+      packaged: app.isPackaged,
+      dirname: __dirname,
+      resourcesPath: process.resourcesPath,
+    });
+    await configureUserOllama();
+    const handle = await startDaemon({
+      ...harnessRuntime(),
+      diagnostics,
+      repoMap: {
+        grammarsDir: grammars,
+        runtimeWasm: join(grammars, "web-tree-sitter.wasm"),
+      },
+      ...(updates
+        ? { updates }
+        : !app.isPackaged
+          ? {
+              updates: createSourceUpdates({
+                root: resolve(__dirname, "../../.."),
+              }),
+            }
+          : {}),
+    });
     return {
       port: handle.port,
       url: handle.url,
@@ -170,13 +212,16 @@ async function createWindow(port: number): Promise<void> {
     title: windowTitle(activeProject),
     // Painted before the renderer has any CSS, so a dark Desk does not flash
     // white on every launch.
-    backgroundColor: "#0d0d0f",
+    backgroundColor: "#161616",
     show: false,
     webPreferences: {
       preload: join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // For the browser panel only. Every attach is checked below, and the
+      // guest gets no preload, no Node and its own sandboxed partition.
+      webviewTag: true,
       additionalArguments: bridgeArguments(source.kind, port),
     },
   });
@@ -223,6 +268,28 @@ async function createWindow(port: number): Promise<void> {
     `file://` and the dev server's own origin are the app loading itself, so
     they pass. Everything else leaves.
   */
+  /*
+    The browser panel. It used to be an <iframe>, which every site that sends
+    `X-Frame-Options` (Google, GitHub, most sign-in pages) refuses to render
+    in. A <webview> is a top-level page in its own process, so those sites
+    load as they would in a browser. It is also a way for the renderer to
+    open arbitrary content with arbitrary options, so the options are not
+    the renderer's to choose: they are forced here, and an attach that does
+    not look exactly like the panel's is refused.
+  */
+  window.webContents.on("will-attach-webview", (event, prefs, params) => {
+    if (!webviewAllowed(params)) {
+      event.preventDefault();
+      return;
+    }
+    delete prefs.preload;
+    prefs.nodeIntegration = false;
+    prefs.nodeIntegrationInSubFrames = false;
+    prefs.contextIsolation = true;
+    prefs.sandbox = true;
+    prefs.webSecurity = true;
+  });
+
   window.webContents.on("will-navigate", (event, url) => {
     if (staysInApp(url, source.kind === "dev-server" ? source.url : null))
       return;
@@ -353,6 +420,13 @@ function refreshTrayMenu(port: number): void {
         },
       },
       { type: "separator" },
+      {
+        label: "Check for updates…",
+        click: () => {
+          void showUpdates();
+        },
+      },
+      { type: "separator" },
       { label: "Quit Cuesheet", click: () => app.quit() },
     ]),
   );
@@ -392,28 +466,62 @@ function watchForNotifications(bus: EventBus): void {
   });
 }
 
+/** Returns whether a notification was shown, for callers that announce once. */
 function notify(
   title: string,
   body: string,
   options: { force?: boolean } = {},
-): void {
+): boolean {
   const focused =
     mainWindow !== null && mainWindow.isVisible() && mainWindow.isFocused();
-  if (focused && options.force !== true) return;
+  if (focused && options.force !== true) return false;
+  if (!Notification.isSupported()) return false;
 
   const notification = new Notification({ title, body });
   notification.on("click", showWindow);
   notification.show();
+  return true;
 }
 
 async function boot(): Promise<void> {
   try {
-    // The daemon's boot and Electron's are independent, so they overlap. On a
-    // cold start `whenReady` is the slower of the two; doing them in sequence
-    // adds the daemon's boot to every launch for no reason.
-    const [connection] = await Promise.all([connectDaemon(), app.whenReady()]);
-    daemon = connection;
+    await app.whenReady();
+    if (process.platform === "darwin") {
+      process.env["PATH"] = macToolPath(
+        process.env["PATH"],
+        app.getPath("home"),
+        process.arch,
+      );
+    }
+    if (app.isPackaged && CUESHEET_UPDATES_ENABLED) {
+      updates = createDesktopUpdates(autoUpdater, {
+        version: app.getVersion(),
+        restart: () => app.quit(),
+        changed: (status) => {
+          if (status.phase === "ready") {
+            notify(
+              "Update ready",
+              `Cuesheet ${status.version} is ready. Choose Check for updates to restart and install.`,
+            );
+          }
+          if (status.phase === "error" && quitting) {
+            // Squirrel can report an error asynchronously, after the daemon
+            // has closed. Do not strand a window over a stopped server.
+            dialog.showErrorBox(
+              "Update was not installed",
+              status.message ?? "The installer failed.",
+            );
+            app.quit();
+          }
+        },
+      });
+    }
+    daemon = await connectDaemon();
+    // Attaching gives us no right to stop another process's runs. Its source
+    // release checker remains available through the same API.
+    if (!daemon.owned) updates = undefined;
   } catch (error) {
+    diagnostics?.error("desktop-start-failed", error);
     await app.whenReady();
     dialog.showErrorBox(
       "Cuesheet could not start",
@@ -423,13 +531,151 @@ async function boot(): Promise<void> {
     return;
   }
 
+  app.on("render-process-gone", (_event, _contents, details) => {
+    diagnostics?.error(`renderer-${details.reason}`, new Error());
+  });
+  app.on("child-process-gone", (_event, details) => {
+    diagnostics?.error(`child-process-${details.reason}`, new Error());
+  });
   ipcMain.handle(CHOOSE_DIRECTORY_CHANNEL, chooseDirectory);
   ipcMain.on(ACTIVE_PROJECT_CHANNEL, (_event, payload: unknown) => {
     setActiveProject(parseActiveProject(payload));
   });
   createTray(daemon.port);
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: process.platform === "darwin" ? app.name : "File",
+        submenu: [
+          { role: "about" },
+          {
+            label: "Check for updates…",
+            click: () => {
+              void showUpdates();
+            },
+          },
+          { type: "separator" },
+          { role: "quit" },
+        ],
+      },
+      { role: "editMenu" },
+      { role: "viewMenu" },
+      { role: "windowMenu" },
+    ]),
+  );
   if (daemon.bus !== null) watchForNotifications(daemon.bus);
   await createWindow(daemon.port);
+  if (updates || !app.isPackaged) {
+    const check = () => {
+      void checkAndNotify().catch(() => undefined);
+    };
+    check();
+    updateTimer = setInterval(check, 4 * 60 * 60 * 1000);
+    updateTimer.unref();
+  }
+}
+
+/** The release this process already announced; a restart may announce it again. */
+let announcedRelease: string | undefined;
+
+/**
+ * Run the daemon's release check and say so once when it finds one.
+ *
+ * Every merge to `main` publishes a Latest release, so this is how "a PR
+ * landed on main" reaches someone who is not looking at the Desk. It polls
+ * `GET /updates` rather than listening for a callback so it works the same
+ * when this app attached to a daemon it does not own. A signed installer's
+ * `ready` is announced by `createDesktopUpdates` instead; this only speaks
+ * for `available`, which is the source-checkout case.
+ */
+async function checkAndNotify(): Promise<void> {
+  if (!daemon || quitting) return;
+  const url = daemon.url;
+  await fetch(`${url}/updates/check`, { method: "POST" });
+  const read = async () =>
+    (await (await fetch(`${url}/updates`)).json()) as UpdateStatus;
+  let status = await read();
+  const deadline = Date.now() + 120_000;
+  while (status.phase === "checking" && Date.now() < deadline && !quitting) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    status = await read();
+  }
+  // Recorded only once a toast was actually shown: at boot the window is
+  // usually focused, the Desk's own notice covers that, and marking the
+  // release then would mean the background toast never comes.
+  if (
+    status.phase === "available" &&
+    status.version !== undefined &&
+    status.version !== announcedRelease &&
+    notify(
+      "Update your Cuesheet",
+      `Release ${status.version} has been published. Stop Cuesheet, run npm run update in its checkout, then restart.`,
+    )
+  )
+    announcedRelease = status.version;
+}
+
+async function showUpdates(): Promise<void> {
+  if (!daemon || quitting) return;
+  try {
+    const read = async () =>
+      (await (await fetch(`${daemon!.url}/updates`)).json()) as UpdateStatus;
+    let status = await read();
+    if (
+      status.phase === "idle" ||
+      status.phase === "error" ||
+      status.phase === "available"
+    ) {
+      await fetch(`${daemon.url}/updates/check`, { method: "POST" });
+      status = await read();
+      const deadline = Date.now() + 10_000;
+      while (status.phase === "checking" && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        status = await read();
+      }
+    }
+    if (status.phase === "ready") {
+      const result = await dialog.showMessageBox({
+        type: "info",
+        title: "Update ready",
+        message: `Restart to install Cuesheet ${status.version}?`,
+        detail:
+          "Active and queued runs will be interrupted. Their history will be saved before the app restarts.",
+        buttons: ["Later", "Restart and install"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (result.response === 1) {
+        const response = await fetch(`${daemon.url}/updates/install`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ confirm: true }),
+        });
+        if (!response.ok)
+          throw new Error(
+            "The update is no longer ready. Check for updates again.",
+          );
+      }
+      return;
+    }
+    const messages: Partial<Record<UpdateStatus["phase"], string>> = {
+      idle: "Cuesheet is up to date.",
+      checking: "Checking for updates. You can keep working.",
+      downloading: `Downloading Cuesheet ${status.version}. You will be notified when it is ready.`,
+      installing: "Cuesheet is preparing to restart.",
+    };
+    await dialog.showMessageBox({
+      type: "info",
+      title: "Cuesheet updates",
+      message:
+        status.message ?? messages[status.phase] ?? "Updates are unavailable.",
+    });
+  } catch (error) {
+    dialog.showErrorBox(
+      "Could not check for updates",
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }
 
 /**
@@ -483,6 +729,20 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on("second-instance", showWindow);
 
+  // Inside the browser panel: links that open a new window load in the panel
+  // instead (a second Electron window would have no address bar), and the
+  // page can only ever be a web page.
+  app.on("web-contents-created", (_event, contents) => {
+    if (contents.getType() !== "webview") return;
+    contents.setWindowOpenHandler(({ url }) => {
+      if (isWebUrl(url)) void contents.loadURL(url);
+      return { action: "deny" };
+    });
+    contents.on("will-navigate", (event, url) => {
+      if (!isWebUrl(url)) event.preventDefault();
+    });
+  });
+
   app.on("window-all-closed", () => {
     // Three platforms, one rule: the app outlives its window when there is
     // somewhere to get it back from. macOS has the dock, and a tray is the
@@ -525,6 +785,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", (event) => {
     if (quitting) return;
     quitting = true;
+    clearInterval(updateTimer);
 
     // Never leave a tray icon behind on Windows, where a ghost lingers until
     // the user mouses over it.
@@ -535,6 +796,29 @@ if (!app.requestSingleInstanceLock()) {
 
     event.preventDefault();
     const connection = daemon;
+
+    if (updates?.installRequested()) {
+      let timeout: ReturnType<typeof setTimeout>;
+      const deadline = new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(
+          () =>
+            reject(
+              new Error(
+                "The daemon did not stop in time. The update was not installed; reopen Cuesheet and try again.",
+              ),
+            ),
+          SHUTDOWN_TIMEOUT_MS,
+        );
+      });
+      void updates
+        .finishInstall(() => Promise.race([connection.close(), deadline]))
+        .catch((error: unknown) => {
+          console.error("[cuesheet] update shutdown failed:", error);
+          app.quit();
+        })
+        .finally(() => clearTimeout(timeout));
+      return;
+    }
 
     // A close that hangs must not become an app that cannot be quit. Five
     // seconds is far longer than a clean shutdown takes and far shorter than
@@ -552,6 +836,7 @@ if (!app.requestSingleInstanceLock()) {
         }
       })
       .catch((error: unknown) => {
+        diagnostics?.error("desktop-shutdown-failed", error);
         console.error("[cuesheet] unclean daemon shutdown:", error);
       })
       .finally(() => app.quit());

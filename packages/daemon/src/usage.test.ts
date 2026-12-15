@@ -9,7 +9,11 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import type { UsageWindow } from "@cuesheet/core";
-import { defaultHarnesses } from "@cuesheet/harness";
+import {
+  createClaudeCodeHarness,
+  createCodexHarness,
+  defaultHarnesses,
+} from "@cuesheet/harness";
 import { createUsageCache, type UsageSource } from "./usage.js";
 
 function source(
@@ -167,20 +171,25 @@ describe("createUsageCache", () => {
 
 describe("what a real default build answers", () => {
   it("gives every shipped harness a row, and three different answers", async () => {
-    // No spawning: none of the three shipped `usage()` implementations reaches
-    // a process. `claude-code` reports what a run overheard, `codex` reports
-    // nothing because its stream carries no plan window, and `mock` is
-    // genuinely unmetered.
-    const cache = createUsageCache({ sources: () => defaultHarnesses() });
+    // Keep the offline expectation independent of the developer’s signed-in
+    // CLI and of any status-line relay file they have wired up.
+    const sources = defaultHarnesses().map((h) =>
+      h.id === "codex"
+        ? createCodexHarness({ bin: "cuesheet-missing-codex" })
+        : h.id === "claude-code"
+          ? createClaudeCodeHarness({ usageFile: null })
+          : h,
+    );
+    const cache = createUsageCache({ sources: () => sources });
     const { harnesses } = await cache.get();
 
     const states = new Map(
       harnesses.map((h) => [h.harness, h.windows[0]?.state]),
     );
     expect(states.get("mock")).toBe("unmetered");
-    // Both of the real ones are honestly silent today — `claude-code` until a
-    // run overhears a limit, `codex` permanently. The strip's first job is to
-    // render that as a blank row rather than a reassuring one.
+    // Both real ones are silent here: `claude-code` with no run and no relay
+    // file, `codex` with no CLI to ask. The strip's first job is to render
+    // that as a blank row rather than a reassuring one.
     expect(states.get("claude-code")).toBe("unknown");
     expect(states.get("codex")).toBe("unknown");
 

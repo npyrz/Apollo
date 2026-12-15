@@ -2,7 +2,7 @@
 
 ## What exists now
 
-The Commons is one global directory at `~/.cuesheet/commons`. Each fact is a Markdown file with TOML frontmatter. The store can read, list, write, delete, and report history. Mutations try to commit through git with a Cuesheet-specific identity and report whether the commit succeeded.
+The Commons is one global directory at `~/.cuesheet/commons`. Each fact is a Markdown file with TOML frontmatter. The store can read, list, write, delete, report history, and synchronize through an operator-owned Git remote. Mutations try to commit through git with a Cuesheet-specific identity and report whether the commit succeeded.
 
 Git is optional at runtime. If it is unavailable, fact files are still written and the API reports that history was not recorded. The store remains readable with ordinary filesystem and git tools.
 
@@ -14,12 +14,16 @@ flowchart LR
     Git[Git history when available]
     Projector[Serialized projector]
     Context[Harness context files]
+    MCP[Streamable HTTP MCP recall]
+    Remote[Operator-owned Git remote]
 
     API --> Store
     Store --> Fact
     Store --> Git
     Store --> Projector
     Projector --> Context
+    Store --> MCP
+    Store <--> Remote
 ```
 
 ## Fact scope
@@ -44,7 +48,8 @@ Current targets come from live `Harness.contextFiles` declarations rather than a
 - Claude Code: `<project>/CLAUDE.md` and `~/.claude/CLAUDE.md`;
 - Codex: `<project>/AGENTS.md` and `~/.codex/AGENTS.md`;
 - mock: `<project>/MOCK.md`;
-- Ollama: no always-loaded file.
+- Ollama: no always-loaded file, so the executor assembles approved user and
+  project facts into its brief.
 
 ## Safe, stable projection
 
@@ -75,24 +80,44 @@ Projection work is serialized so adjacent writes cannot finish out of order and 
 
 ## Lifecycle
 
-Regeneration currently happens after Commons mutations, at daemon boot, and when a new project is opened. Missing project roots are skipped rather than recreated.
+Regeneration currently happens after Commons mutations, successful pulls and conflict resolutions, at daemon boot, and when a new project is opened. Missing project roots are skipped rather than recreated.
 
-## What is still planned
+## Recall and capture
 
 ```mermaid
 flowchart LR
     Capture[Captured memory]
-    Inbox[Approval inbox - planned]
-    Store[Committed Commons fact - current]
-    Static[Static projection - current]
-    Recall[MCP recall - planned]
-    Sync[Remote git sync - planned]
+    Inbox[Approval inbox]
+    Store[Committed Commons fact]
+    Static[Static projection]
+    Recall[MCP memory search and write]
+    Sync[Operator-owned Git remote]
 
-    Capture -.-> Inbox
-    Inbox -.-> Store
+    Capture --> Inbox
+    Inbox --> Store
     Store --> Static
-    Store -.-> Recall
-    Store -.-> Sync
+    Store --> Recall
+    Store <--> Sync
 ```
 
-The approval inbox, automatic capture flow, MCP `memory_search` and `memory_write`, and cross-machine git sync are not implemented. Today, writing through the Commons API commits directly and regenerates projections. The `writeConnectors()` harness method exists, but the MCP recall server that would use it does not.
+The daemon serves stateless Streamable HTTP MCP at `/mcp`. Claude Code and
+Codex register it through their own CLI configuration commands. `memory_search`
+can search a project's user-plus-project scope or, when the project is omitted,
+the global operator-owned store. `memory_write` requires project, Station, and
+Run provenance and enters the same `inbox` or `auto` approval path as the HTTP
+capture route.
+
+Sync configuration lives in the Commons repository as its `origin`, not in a
+project's `cuesheet.toml`: one global store cannot safely take its destination
+from whichever project loaded last. The Desk and global HTTP routes expose
+configure, pull, push, and continue-after-resolution operations.
+
+Before network work, local edits are committed so no operator change is hidden
+inside a merge. Pull fetches and invokes Git's normal merge, including for two
+independently initialized Commons histories. A clean merge proceeds; a textual
+conflict remains in the working tree with both sides and is returned to the
+Desk. No `ours`, `theirs`, rebase, force push, or automatic abort is used.
+Regular fact mutations refuse to create history while unmerged paths remain.
+After a human edits the listed files, an explicit continuation stages and
+commits the resolution. Operations on one daemon are serialized so a fact
+commit cannot overlap a fetch or merge.

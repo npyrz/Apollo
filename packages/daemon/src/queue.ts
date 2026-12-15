@@ -26,6 +26,7 @@ import {
   type RunResultSummary,
   type RunStatus,
 } from "@cuesheet/core";
+import { chatHistory } from "./chat.js";
 import type { EventBus } from "./bus.js";
 import type { RunStore } from "./store.js";
 import { ZERO_COST, type RunExecutor } from "./executor.js";
@@ -35,6 +36,7 @@ export interface EnqueueInput {
   prompt: string;
   workspace: string;
   cuesheetId?: string;
+  chat?: NonNullable<Run["chat"]>;
   stationIds?: string[];
   kind?: Run["kind"];
 }
@@ -52,15 +54,18 @@ export interface RunQueue {
    * and mark them `interrupted` — never leave a run `running` forever.
    */
   shutdown(): Promise<void>;
+  withWorkspace<T>(task: () => Promise<T>): Promise<T>;
   activeRunId(): RunId | null;
   pendingRunIds(): RunId[];
 }
 
 export interface RunQueueOptions {
+  projectId?: string;
   store: RunStore;
   bus: EventBus;
   standbys: StandbyRegistry;
   executor: RunExecutor;
+  onError?: (operation: string, error: unknown) => void;
   now?: () => Date;
 }
 
@@ -93,6 +98,7 @@ export function createRunQueue(options: RunQueueOptions): RunQueue {
   function publish(event: RunEvent): void {
     bus.emit(event);
     void store.append(event.runId, event).catch((error: unknown) => {
+      options.onError?.("run-event-write-failed", error);
       console.error(
         `[cuesheetd] could not append event for ${event.runId}:`,
         error,
@@ -130,6 +136,7 @@ export function createRunQueue(options: RunQueueOptions): RunQueue {
     // summary is the `done` event's payload. Stats go on the wire, the patch
     // goes to disk.
     let patch: string | null = null;
+    let rewind: string | null = null;
 
     try {
       // `active` — and so the controller `stop` and `shutdown` reach for — is
@@ -147,9 +154,15 @@ export function createRunQueue(options: RunQueueOptions): RunQueue {
       }
       result = await executor({
         run,
+        ...(run.chat?.parent && {
+          history: await chatHistory(store, run.chat.parent),
+        }),
         signal: controller.signal,
         recordDiff(text) {
           patch = text;
+        },
+        recordRewind(text) {
+          rewind = text;
         },
         emit(event) {
           if (event.t === "cost") {
@@ -185,7 +198,13 @@ export function createRunQueue(options: RunQueueOptions): RunQueue {
          * hangs if they reload.
          */
         ask(request) {
-          const opened = standbys.open({ ...request, runId: run.id });
+          const opened = standbys.open({
+            ...request,
+            runId: run.id,
+            ...(options.projectId !== undefined && {
+              projectId: options.projectId,
+            }),
+          });
           publish({
             t: "standby",
             at: stamp(),
@@ -212,6 +231,7 @@ export function createRunQueue(options: RunQueueOptions): RunQueue {
         },
       });
     } catch (error) {
+      options.onError?.("run-executor-failed", error);
       failure = error;
     } finally {
       standbys.abandonRun(
@@ -242,6 +262,9 @@ export function createRunQueue(options: RunQueueOptions): RunQueue {
         // A run that died still gets whatever diff it managed to produce. The
         // partial work is usually the most useful thing on the page.
         ...(patch !== null && { diff: patch }),
+        // And can be undone: a run that failed halfway is the mess a rewind
+        // exists for.
+        ...(rewind !== null && { rewind }),
         ...(status === "failed" && { error: message }),
       });
       emitStatus(run.id, status);
@@ -269,6 +292,7 @@ export function createRunQueue(options: RunQueueOptions): RunQueue {
         result: resolved,
         cost: resolved.cost,
         ...(patch !== null && { diff: patch }),
+        ...(rewind !== null && { rewind }),
         // A run that ended without throwing can still have something to say:
         // a Gate's Hold is the case, and "held" with no reason on the record
         // is the half of the feature people would actually complain about.
@@ -288,6 +312,7 @@ export function createRunQueue(options: RunQueueOptions): RunQueue {
         try {
           await runOne(next.run);
         } catch (error) {
+          options.onError?.("run-store-failed", error);
           // `runOne` handles executor failure itself; reaching here means the
           // *store* failed. Losing the queue over it would strand every
           // subsequent run, so log and carry on.
@@ -303,9 +328,18 @@ export function createRunQueue(options: RunQueueOptions): RunQueue {
   }
 
   return {
+    withWorkspace(task) {
+      const work = pump.then(task);
+      pump = work.then(
+        () => undefined,
+        () => undefined,
+      );
+      return work;
+    },
     async enqueue(input) {
       const run = await store.create({
         prompt: input.prompt,
+        ...(input.chat && { chat: input.chat }),
         workspace: input.workspace,
         ...(input.cuesheetId !== undefined && { cuesheetId: input.cuesheetId }),
         ...(input.stationIds !== undefined && { stationIds: input.stationIds }),

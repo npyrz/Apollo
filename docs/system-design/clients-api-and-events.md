@@ -34,6 +34,7 @@ the `/api` prefix.
 | Scope | Route | Purpose |
 |---|---|---|
 | Global | `GET /health` | Liveness and daemon version |
+| Global | `GET /hardware` | Local hardware and NVIDIA telemetry |
 | Global | `GET /usage` | Harness plan windows |
 | Global | `GET /commons` | List facts |
 | Global | `GET /commons/history` | Git-backed history or a reason it is unavailable |
@@ -45,6 +46,11 @@ the `/api` prefix.
 | Global | `POST /standbys/:id` | Answer `go` or `no` |
 | Project | `GET /projects/:id` | Project detail |
 | Project | `DELETE /projects/:id` | Forget registry entry without deleting files |
+| Project | `GET /projects/:id/chat-models` | Ready models |
+| Project | `POST /projects/:id/chat-turns` | Route and queue a chat turn |
+| Project | `GET /projects/:id/chats` | List conversations |
+| Project | `GET /projects/:id/chats/:chatId/turns` | Page through conversation history |
+| Project | `GET, PUT /projects/:id/chat-memory` | Read and update shared project notes |
 | Project | `GET /projects/:id/stations` | Stations, probes, cuesheets, limits, warnings |
 | Project | `POST /projects/:id/stations` | Add a Station and reload config |
 | Project | `GET /projects/:id/runs` | List run summaries |
@@ -55,7 +61,7 @@ the `/api` prefix.
 | Project | `GET /projects/:id/ledger` | Project spend aggregation |
 | Project | `GET /projects/:id/ws` | Project-only event stream and bounded replay |
 
-All current routes are loopback-only and unauthenticated. A future remote client cannot safely reuse that deployment posture unchanged.
+These Desk routes are loopback-only and unauthenticated.
 
 ## Live events and reconnect
 
@@ -91,6 +97,6 @@ Unknown run ids seen in live events are adopted with `GET /runs/:runId`; this su
 
 Electron owns native lifecycle and presentation: single-instance behavior, window creation, close-to-tray behavior, start-at-login, notifications, native folder selection, and clean shutdown of a daemon it owns. Starting runs, adding Stations, listing projects, and answering standbys remain API operations.
 
-## Planned clients
+## Phone and terminal clients
 
-The command-line client and phone client are planned. Phone pairing, tailnet or LAN serving, push, and device revocation do not exist yet. The current responsive Desk reduces future UI work but does not provide those transport and security features.
+Ordinary CLI prompts use the same chat route as the Desk. Existing named workflows and standby answers are available through explicit CLI commands.

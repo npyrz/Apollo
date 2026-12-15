@@ -15,9 +15,7 @@ import {
 } from "react";
 import type { ListedProject, RunEvent, RunId } from "@cuesheet/core";
 import {
-  addStation,
   answerStandby,
-  fetchDiff,
   fetchProjects,
   openProject,
   fetchRun,
@@ -25,13 +23,10 @@ import {
   fetchStations,
   fetchUsage,
   forgetProject,
-  startRun,
   stopRun,
-  type NewStation,
 } from "../api/client.js";
 import { bridge } from "../api/base.js";
 import { connectEvents } from "../api/socket.js";
-import { activeProject } from "../switcher.js";
 import { LOADING, READY } from "../surface.js";
 import { deskReducer, initialState, type DeskState } from "./reducer.js";
 
@@ -96,12 +91,9 @@ export interface DeskApi {
    * way back is the other half of a switcher.
    */
   closeProject(): void;
-  start(prompt: string, cuesheet?: string): Promise<void>;
   stop(runId: RunId): Promise<void>;
   select(runId: RunId): Promise<void>;
   answer(standbyId: string, answer: "go" | "no"): Promise<void>;
-  create(draft: NewStation): Promise<void>;
-  diff(runId: RunId): Promise<string | null>;
   dismissError(): void;
   /** Ask the daemon for the project list again. See {@link ProjectState}. */
   retry(): void;
@@ -317,7 +309,7 @@ export function useDesk(): DeskApi {
           const pending = buffer.current;
           buffer.current = [];
           resyncing.current = false;
-          for (const event of pending) dispatch({ type: "event", event });
+          dispatch({ type: "events", events: pending });
         }
       }
     },
@@ -332,8 +324,11 @@ export function useDesk(): DeskApi {
     // does not run until the next render, and a second event arriving in
     // this same tick would otherwise fire a duplicate fetch.
     known.current.add(runId);
+    const token = epoch.current;
     void fetchRun(id, runId)
-      .then((detail) => dispatch({ type: "run-detail", detail }))
+      .then((detail) => {
+        if (token === epoch.current) dispatch({ type: "run-detail", detail });
+      })
       .catch(() => {
         // The run may not be on disk yet; the next event tries again.
         known.current.delete(runId);
@@ -386,11 +381,21 @@ export function useDesk(): DeskApi {
     // something that no longer exists has no reason to survive.
     known.current = new Set();
     fetching.current = new Set();
+    let pending: RunEvent[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      timer = undefined;
+      const events = pending;
+      pending = [];
+      if (resyncing.current) buffer.current.push(...events);
+      else dispatch({ type: "events", events });
+    };
     const socket = connectEvents(projectId, {
       onEvent(event) {
         if (resyncing.current) buffer.current.push(event);
         else {
-          dispatch({ type: "event", event });
+          pending.push(event);
+          timer ??= setTimeout(flush, 32);
           adopt(projectId, event.runId);
         }
       },
@@ -408,23 +413,10 @@ export function useDesk(): DeskApi {
       // arriving nowhere — unmount, or a project that fails to resolve — would
       // otherwise leave the old resync free to land whenever it settled.
       epoch.current += 1;
+      clearTimeout(timer);
       socket.close();
     };
   }, [projectId, resync, adopt]);
-
-  const start = useCallback(
-    async (prompt: string, cuesheet?: string) => {
-      if (projectId === null) return;
-      try {
-        await startRun(projectId, prompt, cuesheet);
-        // No optimistic insert: the `status` event that follows carries the
-        // real run id, and guessing one would leave a ghost row behind.
-      } catch (error) {
-        fail(error);
-      }
-    },
-    [projectId, fail],
-  );
 
   const stop = useCallback(
     async (runId: RunId) => {
@@ -445,10 +437,9 @@ export function useDesk(): DeskApi {
       try {
         // Always re-fetch: a run opened from the list may predate this
         // session entirely, so its events were never on the socket.
-        dispatch({
-          type: "run-detail",
-          detail: await fetchRun(projectId, runId),
-        });
+        const token = epoch.current;
+        const detail = await fetchRun(projectId, runId);
+        if (token === epoch.current) dispatch({ type: "run-detail", detail });
       } catch (error) {
         fail(error);
       }
@@ -465,24 +456,6 @@ export function useDesk(): DeskApi {
       }
     },
     [fail],
-  );
-
-  const create = useCallback(
-    async (draft: NewStation) => {
-      if (projectId === null) throw new Error("No project is open.");
-      // Deliberately *not* caught: the Add a Station panel shows the daemon's
-      // own message — "a station named opus is already configured" — next to
-      // the field that caused it, which a global error banner cannot do.
-      const { stations } = await addStation(projectId, draft);
-      dispatch({ type: "stations", stations });
-    },
-    [projectId],
-  );
-
-  const diff = useCallback(
-    async (runId: RunId) =>
-      projectId === null ? null : fetchDiff(projectId, runId),
-    [projectId],
   );
 
   /**
@@ -600,9 +573,10 @@ export function useDesk(): DeskApi {
     // "Cuesheet" before settling on the project is a worse first second than
     // one that arrives a beat late.
     if (project.status === "loading") return;
-    bridge()?.setActiveProject?.(
-      activeProject(project.status === "open" ? project.project : null),
-    );
+    if (project.status === "open") {
+      const { id, name, root } = project.project;
+      bridge()?.setActiveProject?.({ id, name, root });
+    } else bridge()?.setActiveProject?.(null);
   }, [project]);
 
   const dismissError = useCallback(() => {
@@ -624,12 +598,9 @@ export function useDesk(): DeskApi {
       switchTo,
       forget,
       closeProject,
-      start,
       stop,
       select,
       answer,
-      create,
-      diff,
       dismissError,
       retry,
       reload,
@@ -642,12 +613,9 @@ export function useDesk(): DeskApi {
       switchTo,
       forget,
       closeProject,
-      start,
       stop,
       select,
       answer,
-      create,
-      diff,
       dismissError,
       retry,
       reload,

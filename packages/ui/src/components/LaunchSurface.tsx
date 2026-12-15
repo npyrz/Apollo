@@ -18,6 +18,7 @@
  * reconnects everything else does not attach until a project is open, so
  * nothing was going to come along and fix it.
  */
+import { useState } from "react";
 import type { ListedProject } from "@cuesheet/core";
 import { describeRecents, emptyState } from "../launch.js";
 import { describeSurface, type Load } from "../surface.js";
@@ -33,6 +34,9 @@ export interface LaunchSurfaceProps {
   onForget: (id: string) => void;
   onRetry: () => void;
   error?: string | null;
+  onProfile?: () => void;
+  onUpdates?: () => void;
+  onDiagnostics?: () => void;
 }
 
 export function LaunchSurface({
@@ -43,7 +47,11 @@ export function LaunchSurface({
   onForget,
   onRetry,
   error,
+  onProfile,
+  onUpdates,
+  onDiagnostics,
 }: LaunchSurfaceProps): React.JSX.Element {
+  const [path, setPath] = useState("");
   const recents = describeRecents(projects);
   const empty = emptyState(chooseDirectory !== undefined);
   /*
@@ -56,7 +64,9 @@ export function LaunchSurface({
   const state = describeSurface(load, recents.length, {
     loading: "Looking for your projects…",
     empty: empty.title,
-    emptyDetail: empty.detail,
+    emptyDetail: chooseDirectory
+      ? empty.detail
+      : "Open a project folder on the daemon’s PC.",
     failed: "Cuesheet could not reach its daemon.",
   });
 
@@ -133,11 +143,41 @@ export function LaunchSurface({
             Open a folder…
           </button>
         ) : (
-          recents.length > 0 && (
-            <p className="launch-hint">
-              The folder picker is part of the desktop app.
-            </p>
-          )
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (path.trim()) onOpen(path.trim());
+            }}
+          >
+            <label>
+              Project folder{" "}
+              <input
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+                placeholder="C:\\Projects\\MyApp"
+                required
+              />
+            </label>
+            <button type="submit" className="primary">
+              Open folder
+            </button>
+          </form>
+        )}
+
+        {onProfile && (
+          <button type="button" className="ghost" onClick={onProfile}>
+            Settings
+          </button>
+        )}
+        {onUpdates && (
+          <button type="button" className="ghost" onClick={onUpdates}>
+            Check for updates
+          </button>
+        )}
+        {onDiagnostics && (
+          <button type="button" className="ghost" onClick={onDiagnostics}>
+            Local diagnostics
+          </button>
         )}
 
         {error != null && error !== "" && (

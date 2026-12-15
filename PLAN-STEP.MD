@@ -1,10 +1,107 @@
 # Cuesheet — Foundation Build Plan
 
+## User profiles and three-device setup
+
+- [x] Verify per-user settings and personal chat memory in the packaged Mac app. Run `20261207T053604242Z-0000` used a dedicated worker on the same Mac and answered from saved memory after restart.
+- [x] Verify the Mac can reach the spare laptop's Ollama worker and mount its private SMB share through Tailscale. On December 7 the Mac read back its profile from the share and two Cuesheet store instances exercised a successful save and rejected a stale save in an isolated folder on that mount.
+- [x] Configure the GPU PC to use the shared profile (operator confirmed). The Mac read back its hybrid registration from the SMB share on December 7.
+- [ ] Connect both Windows workers through Tailscale. From the Mac personal client, select each worker and run an installed Ollama model. Confirm that taking the selected worker offline makes that request unavailable.
+- [ ] Verify hybrid mode on the physical Windows GPU PC. At 9 p.m. CST on December 7 the Mac reached its Tailscale HTTPS endpoint and received the worker’s expected HTTP 503 outside serving hours. Overnight admission after 15 idle minutes and interruption on keyboard or mouse input remain open.
+
+### Cross-device handoff from chat
+
+- [ ] **Transfer first:** From chat, pick a folder and paired destination. Copy only finalized files within approved folders, verify a manifest and checksums on arrival, keep the originals, and show a receipt. Retry interrupted transfers without duplicating or overwriting files.
+  *Implemented in source on 2026-12-09; cross-device run unproven, so unticked.* The daemon routes are `/transfer/*` and `/projects/:id/transfers`. The receiver is a separate `cuesheet-receiver` listener, so serving it over Tailscale does not expose the daemon. The Desk adds **⇪ Send folder** in an open chat and a Transfers section in Settings. Two decisions were taken with the operator. **Finalized** means quiet for a settle period (120 s by default) and, on Windows, not held open without write sharing. **Paired** means a per-pair code minted on the destination, with only its hash stored there and never in the shared profile. The settings file stays separate because the shared `settings.json` is a strict schema, and an older build reading an unknown key would fail to boot. Evidence: `daemon/src/transfer.test.ts` runs two isolated profiles over loopback. It covers a verified receipt with originals unchanged, a resend with no duplicate, a grown folder copying only new files, a connection cut mid-file and retried to a byte-identical result, a killed daemon's record marked interrupted, a corrupted upload rejected, a refused unpaired sender and browser origin, an existing different file left untouched, a deleted delivery sent again rather than answered from a stale receipt, a junction out of an approved folder refused, and, on Windows, a file held open by another process with write sharing denied skipped as locked. The built `cuesheet-receiver` was started against an isolated home and answered 401 to an unpaired sender and 403 to a browser origin. **Not yet proven:** spare laptop to GPU PC over Tailscale Serve, the Desk flow rendered in the app, and the macOS lock behaviour, where only the quiet period applies. **Finding:** `npm test` is red on this Windows machine with or without this change. The unchanged tree failed six chat, harness-executor and patch-review tests, most of them 5-second timeouts, so the Windows timeouts that Step 59 recorded as closed have returned.
+- [ ] **Run an approved job next:** Attach a named, pre-approved job to the verified batch. Keep it queued while the destination is off, resume without running a batch twice, and return status and the report to the originating chat. Honor destination permissions and availability rules; no unrestricted remote shell.
+  *Implemented in source on 2026-12-09; cross-device run unproven, so unticked.* As the operator chose, jobs are a fixed list defined on the destination: name, program, arguments, time limit, optional local hours and optional allowed senders. Senders send only a name. Run-once is an exclusive create of the destination's job record, so it holds across resends, racing senders and a receiver restart. A job lost mid-run is reported interrupted and never re-run, because only a person knows whether a half-run job is safe to repeat. The sender queues on network errors and 5xx (Serve's 502 when the receiver is down, 503 outside hours) and retries on a 30-second timer, which also resumes after a sender restart. A 4xx, or a local error such as an unreadable original, ends the transfer as failed. Status and report appear on the transfer's receipt in the originating chat. Evidence: `daemon/src/transfer.test.ts` covers a job that runs once in the received folder with its report back in the chat and is not re-run on resend, staying queued while the destination is off and then resuming exactly once, waiting outside the destination's hours, a sender refused a job not approved for it, a lost job reported interrupted and not re-run, several simultaneous requests for one job running it once, a job restricted to another pairing refused and left out of the listing, a non-zero exit code and a time limit reported, a job followed to the end after the sender's daemon restarts mid-run, `{batch}` refused inside a longer argument, and job listings filtered per sender. A `startDaemon` test proves the `/` and `/api` mounts share one queue. With a queue per mount, `/api` marked the root's in-flight transfer interrupted, and that test failed. The built `cuesheet-receiver` ran a real job end to end and answered a second request with the same run. **Not yet proven:** a real job between two machines over Serve, the Desk flow rendered, and a long job outliving the sender's poll across a sender restart, which is covered by code but no test. Availability is local hours only; the hybrid worker's idle rule is not applied to jobs. **Compatibility:** `c1a4564` (already pushed) parses `transfer.json` strictly and refuses a file this build has written `jobs` into, so a machine must not run that build again after approving a job here.
+- [ ] **First acceptance test:** Transfer a finished recorder batch from the spare laptop to the desktop and run the offline coverage check once. Prove it queues while the PC is offline, retries safely, and leaves the laptop recording. The manual checksum pilot passed; the in-chat flow is not implemented.
+
+## Paired Solo and Review required benchmark · 2026-12-06
+
+One paired fixture trial used the packaged Apple Silicon build at `52c6d45`. Solo ran first. Each arm started a new chat in a fresh clone of `8e8a0319c2011f03f017c5c4dca07e27de4184f3`, pinned the Codex writer to `gpt-6-astra` at low effort, and received the same prompt: “Fix the double function in math.cjs so it returns twice its numeric input. Change only that file.” No instructions seeded a first-draft defect. No project hook was selected. The independent Node check ran outside both chats on the delivered files, after manual Apply for the reviewed arm. It checked negative integers and fractions, signed zero, positive zero, a positive fraction and a positive integer. The baseline failed that check.
+
+| Mode | Run | Submit to terminal status | Input tokens (cache reads included) | Output tokens | Hidden checks |
+|---|---|---:|---:|---:|---:|
+| Solo | `20261207T031642891Z-0000` | 22.79 s | 83,474 | 477 | 6/6 |
+| Review required | `20261207T031705767Z-0001` | 19.70 s | 60,660 | 482 | 6/6 |
+
+Both produced the same one-line diff, replacing `n + 1` with `n * 2`. Claude approved the first draft with zero findings. Its review took 2.81 s and used 4,955 input and 158 output tokens. The writers took 22.14 s and 16.08 s respectively. Wall times exclude manual Apply and the hidden check. Codex returned no dollar figure. This single synthetic pair establishes the measurement procedure; representative real changes and repeated trials are still needed to estimate the benefit of review.
+
+## One writer repair · 2026-12-06
+
+On reviewed edits, a reviewer rejection returns the findings to the original writer in its isolated checkout once. The revised candidate is frozen against the original base and independently verified again. Apply uses the final candidate digest. The Desk retains the initial verdict and check alongside the revision.
+
+In the unsigned Apple Silicon build at `52c6d45`, run `20261207T004859768Z-0000` exercised one repair with live Codex and Claude CLIs. Fixture instructions deliberately seeded a sign error in Codex's first draft. Claude identified the negative-input bug and the selected Node check exited 1. Codex revised the patch once, Claude approved it, and the same check passed. The Desk displayed both digests. Apply refused draft `60489b9b4a8f` with HTTP 409. After preview and Apply, the destination exactly matched revision `26d55588f4f1`, its test passed, and its index stayed clean.
+
+## Parallel candidate check and review · 2026-12-06
+
+After validating the writer's candidate, the daemon starts the selected hook and independent review concurrently. The hook gets the materialized checkout and the reviewer gets the immutable patch in a separate directory. Each completion publishes evidence with the same patch digest to the Desk and event log. The final record preserves the reviewer verdict even when a failed or tree-changing check holds the turn. Apply still requires a completed, passing run and the matching candidate hash.
+
+Integration fixtures for the file and SQLite stores hold both stages open, release them in opposite orders, and verify that Apply refuses the partially verified candidate. They also cover a failed check paired with a passing review and a reviewer requesting changes after a passing check.
+
+In the unsigned Apple Silicon Desk, run `20261206T193004525Z-0000` showed Claude's passing verdict while the selected check was deliberately held open after a Codex edit. Run `20261206T193024603Z-0001` showed the check passing while Codex reviewed a Claude edit. Apply returned HTTP 409 during both partial states. After both stages passed, the Desk applied the previewed patch and the fixture test passed against the destination.
+
+## Auto team startup · 2026-12-06
+
+Auto team now shares a deadline across coordinator context, GPU hints, and model attempts. A routing timeout uses the built-in fallback for sandboxed turns. Full-access turns retain their refusal path. An opening greeting or a single eligible seat can bypass the model router. The default coordinator and scout budgets are 10 seconds and 5 seconds. Availability checks and project queue wait can add time before the lead starts.
+
+Parallel helpers use child cancellation signals. A capped or timed-out delegate leaves a reason in the run and the Desk, and a capped lead still refuses to start. Only completed handoffs reach the lead. A regression fixture stalls the router, caps the planner after selection and stalls a scout that ignores cancellation. It verifies that the selected lead runs, the scout's reported spend is preserved, and late output cannot change the finished record.
+
+On the unsigned Apple Silicon Desk, run `20261206T192042519Z-0000` used 300 ms for model routing and 450 ms for optional helpers. Fixture launchers stalled the coordinator and planner. The recorded team-selection time was 519 ms including provider readiness, and the real Codex lead started 1,024 ms after submission. The Desk displayed that measurement and the skipped planner's reason. The lead fixed the fixture and its independent Node check passed.
+
+## Isolated reviewed edits and manual Apply · 2026-12-06
+
+Review required starts the writer in a disposable repository seeded from the destination's Git-visible contents. The writer, approved check, and independent reviewer finish before the user can apply anything. The Desk previews the archived patch and sends its SHA-256 to the same Apply route as the CLI. The daemon rechecks the branch, HEAD and working tree, applies through a temporary Git index, and records a receipt. Older runs keep their original review and rewind semantics.
+
+On an unsigned Apple Silicon build, a Codex writer with a Claude reviewer (run `20261206T171641164Z-0000`) and a Claude writer with a Codex reviewer (run `20261206T171704411Z-0001`) both fixed the fixture and passed its selected test. The working file stayed untouched until Apply. A deliberate edit produced a stale indicator and HTTP 409. After restoring the base, Apply produced exactly the previewed diff, the fixture test passed against the working copy, and the real index stayed clean.
+
+## Post-edit patch review · 2026-12-05
+
+The Desk, CLI, and chat API support **Review required**. One writer produces a candidate. The daemon records its before and after Git trees and the SHA-256 of its archived patch. It reapplies that patch to the starting tree in a temporary Git repository and verifies the resulting tree. An optional, explicitly selected project hook runs in that checkout. The other connected provider reviews the complete in-scope patch read-only. A missing reviewer, failed check, or unreadable verdict holds the turn.
+
+The Desk shows the historical decision next to a fresh comparison with the working tree. The latest turn checks again on focus and every 30 seconds while visible. Earlier turns can be checked on demand. Only Git-visible changes count. The candidate checkout starts without ignored local dependencies. Manual Apply was added in the following beta change.
+
+On Apple Silicon, the unsigned packaged Desk submitted a Codex writer with a Claude reviewer (run `20261206T034559931Z-0000`) and a Claude writer with a Codex reviewer (run `20261206T034812670Z-0000`). Both ran the selected fixture test, passed review, and displayed stale evidence after a later file edit. Both providers produced the same patch, SHA-256 `26d55588f4f1195c0e8e3190956b489d3713c2223b50f280594676994ac09f7e`.
+
+## Packaged Mac provider verification · 2026-12-05
+
+Tested beta `0ca2ce3` in the unsigned arm64 Electron app on macOS 27.0.1. Each provider had a disposable Git project. The Desk submitted Solo turns through the model selector and composer, with ordinary sandbox settings. Each saved plan named exactly the selected lead. The CLI processes used existing account sign-ins. Temporary launcher wrappers kept Cuesheet and its MCP registration in an isolated profile and recorded process IDs for the Stop check.
+
+| Lead | Inspect run | Edit run | Stop after first write |
+|---|---|---|---|
+| Codex CLI 0.154.0, ChatGPT sign-in, `gpt-6-astra`, low effort | `20261206T001638554Z-0000` | `20261206T001648991Z-0001` | `20261206T001745916Z-0000` |
+| Claude Code 2.1.331, Claude Pro sign-in, `sonnet` resolved to `claude-sonnet-5-5`, low effort | `20261206T001708947Z-0003` | `20261206T001713938Z-0004` | `20261206T001751465Z-0001` |
+
+- **Inspection.** Each lead read a fresh random value from a fixture file. The saved answer and the Desk displayed that value, and the tracked tree stayed clean.
+- **Editing.** Each lead fixed a doubling function. A separate Node process checked zero, negative, fractional, and positive inputs. Only `math.cjs` changed, and the daemon's patch matched the Git diff.
+- **Cancellation.** Stop worked during inspection and again after an engineer wrote `running` to a tracked file. In the latter case the provider process group exited, the run became `stopped`, and the saved diff matched the partial edit. The second planned write never appeared.
+- **Model availability.** The account rejected its configured Codex default, `gpt-6.2-astra`. Those attempts produced failed run records. The successful runs explicitly pinned a listed model in the fixture config and left the account default untouched.
+
+This covers pinned Solo on Apple Silicon. Intel installation and signed distribution remain open.
+
+## Chat routing controls · 2026-12-05
+
+The Desk and CLI can request Solo and select a lead by its ready Station ID. The daemon resolves these requests locally before contacting a model router. Solo runs one lead. Auto team with a pinned lead permits read-only helpers. An ineligible pin refuses the turn before enqueue. On Apple Silicon, the packaged Desk submitted a Solo turn pinned to `ollama/qwen3:8b`, rendered the live model’s answer, and recorded one lead with no coordinator. HTTP and CLI regression tests cover other routing choices and refusal cases using fixture providers.
+
+## macOS beta verification · 2026-12-05
+
+Starting from beta `6b6001f`, the desktop shell now adds common user and Homebrew tool directories before starting its embedded daemon. The POSIX project terminal handles shell-escaped directory names, preserves the exit status of a failed `cd`, and keeps the new directory when command output ends without a newline.
+
+- On macOS 27.0.1 (Apple Silicon), the unsigned arm64 app opened a temporary project with a Finder-style system PATH. The terminal opened with ⌘J, ran in the project directory and found Claude Code, Codex and Ollama. ⇧⌘B opened the embedded browser and loaded a loopback preview.
+- The packaged chat completed a text turn through a local Ollama server using the installed `qwen3:8b` model. The answer appeared in the Desk and the daemon returned a completed run with its text events. A separate `gemma3:4b` attempt failed in Ollama while loading its vision projector, and the daemon recorded the failure.
+- Build, typecheck, lint, format and tests passed in CI order on Node 25.2.1. Across 94 test files, 1,261 tests passed and 9 skipped. The later packaged-provider verification above covers live inspection, editing and cancellation. Intel hardware, signed installation and post-edit review remain open.
+
+## Windows chat harness · 2026-11-30
+
+Desktop and ordinary CLI prompts now use project chats and automatic model routing. The dashboard, command palette, demo setup and Pocket listener have been retired. The Windows runtime routes new tasks through a model coordinator. The CLI can inspect existing configurations and read historical run records. The phase notes below record earlier releases. Pocket and phone delivery are outside the current product scope.
+
+**Model and effort routing · 2026-11-30.** The coordinator now chooses a model tier (Claude Code: `haiku`/`sonnet`/`opus`) and an effort level per agent, helpers capped at `medium`, and pinned `cuesheet.toml` values win. Local Ollama calls share one 8K window so a turn loads the model once, and a local coordinator no longer rewrites a cloud lead's report. With only local models, a router-guessed `inspect` or `edit` is answered from context and labelled; an explicit edit request still refuses. The Desk moved to a dark terminal layout with a bundled JetBrains Mono. **Not yet proven:** a live Claude Code run with `--effort` (sign-in had expired) and a Codex run with `model_reasoning_effort` (usage cap reached); both flags are covered by unit tests only.
+
 Small, ordered steps to get a **working** Cuesheet on **macOS and Windows**. Everything here is scaffolding you can tear up later; the goal is a running app you can tweak, not a finished product.
 
-Scope of this plan = README milestones **M0 (Spine)** and **M1 (Desk)**, plus just enough of the harness abstraction that M2–M9 don't require a rewrite. Linux, phone pairing, Commons, Gates, Caller, and On-Call are explicitly out of scope here — see [Deferred](#deferred-on-purpose).
+The foundation scope was README milestones **M0 (Spine)** and **M1 (Desk)**, plus harness seams. The plan expanded through Gates, Projects, Limits, Commons and the context economy; Phase 15 now implements **M3 (Pocket)**. Release closure and 1.0 hardening are now explicit in Phases 16–17; researched extensions are proposed in Phase 18. Caller and On-Call stay open — see [Deferred](#deferred-on-purpose).
 
-**This plan ends at alpha, not at 1.0.** Phases 0–4 are pre-alpha, Phases 5–6 are alpha, and the beta and 1.0 bars are stated in [Release stages](#release-stages) so the gap is visible rather than assumed.
+**The first release bar was alpha; current work reaches toward 1.0 without claiming it.** Phases 0–4 are pre-alpha, Phases 5–6 are alpha, and the beta and 1.0 bars are stated in [Release stages](#release-stages) so the gap is visible rather than assumed.
 
 **Done when:** on both a Mac and a Windows box, you double-click the app, it detects your installed harnesses, you add a Station, type a prompt, and watch a real Claude Code run stream into a tile and land as a durable run record with a diff.
 
@@ -61,15 +158,68 @@ One UI build, three consumers (browser, Electron, later the phone). That is the 
 | 9 · Local models (`ollama`) | 35–36 | 🔵 beta | ✅ **Done.** The harness ships, `worker`-only and refusing other seats before it asks the model; a real local run landed at `usd: 0` having touched zero files |
 | 10 · Limits | 37–39 | 🔵 beta | ✅ **Done.** Usage on the wire, the strip, a run refused before it starts, a cache-aware ledger, and `when_capped` routing that refuses to swap a seat |
 | 11 · The Desk, rebuilt | 40–45 | 🔵 beta | ✅ **Done.** Launch surface, switcher, a project view that says what each seat may do, a run surface that leads with the blocking finding rather than logging it, one design system under all of it, and a path from a fresh machine to a first run that says what is missing and how to get it. Two clauses stay open and say why: nothing has been driven by a keyboard, and no stranger has walked the first run |
-| 12 · The Commons | 46–50 | 🔵 beta | ◐ **Steps 46–47 done** — facts are committed files and project/user projections keep both harnesses on one byte-stable body without clobbering handwritten context |
-| 13 · A product other people can use | 51–56 | 🔵 beta → **`v0.5.0-beta`** | ⬜ |
-| 14 · The context economy | 57–62 | ⚪ post-1.0 | ◐ **Step 57 done**, pulled forward into Step 39 where the ledger needed it |
-| — beyond this plan — | M3 · Pocket | 🟢 1.0 | ⬜ |
-| — beyond this plan — | hardening | 🟢 1.0 | ⬜ |
+| 12 · The Commons | 46–50 | 🔵 beta | ✅ **Done.** Facts are committed files, projections are byte-stable, captures wait for approval, MCP recall reaches the long tail, and an operator-owned remote moves them between machines without hiding conflicts |
+| 13 · A product other people can use | 51–56 | 🔵 beta → **`v0.5.0-beta`** | **Implementation landed; release acceptance reopened.** Phase 13 merged into `beta` in `54936cb`. Five historical profiles replay, but ten subsequently published builds lack captures as of this audit. Step 53’s continuing criterion is incomplete; close Phase 16 before declaring beta ready |
+| 14 · The context economy | 57–62 | 🔵 pulled forward | ✅ **Steps 57–62 done.** 57 was pulled forward into Step 39 where the ledger needed it; 58 bounds every brief in whole files, gives Gates path rules, and decides a skip before the reviewer is paid; 59 projects a byte-stable repo map and saved one discovery call before the first edit in each of two paired real-Claude fixture tasks; 60 undoes a run from its record — its *own* record, which the step had to create first; 61 runs the operator's commands between Stations whatever ran them, and answers the capability question with typed members rather than a bag; 62 audits current declared context costs in the Desk and CLI, with observed ledger-based pricing |
+| 15 · Pocket | 63 | ⛔ out of v1 | **Retired 2026-12-02.** The listener and pairing UI were removed from the product; Step 63 below is history, not an open criterion |
+| 16 · Close release gaps | 64–67 | 🔵 beta release | **Step 64 implemented in source** (verified on Windows; macOS awaits CI). ⬜ Profile coverage, dependency triage, and candidate acceptance/publication |
+| 17 · Finish the 1.0 bar | 68–71 | 🟢 1.0 | ⬜ Security/fuzzing, backup/restore and independent harness acceptance. Linux and Step 63 are out of v1 scope |
+| 18 · Workflow extensions | 72–77 | ⚪ proposed after release closure | ⬜ Research-backed proposals; none implemented by this audit |
 
-**Branch checkpoint:** the alpha development line is complete. Merge `alpha-v2` into `main`, then continue with Step 48 on a beta development branch. This is a source-control boundary, not a release claim: package versions stay on `0.1.0-alpha` until Phase 13 closes the remaining beta bar and earns `v0.5.0-beta`.
+**Branch checkpoint (2026-10-06):** this audit started from clean `beta` at `d92b689`. Phase 13 and its stop-test fix are already merged via `54936cb`; the old merge blocker is closed. [Release run 37505975254](https://github.com/npyrz/Cuesheet/actions/runs/37505975254) passed all five checks and unsigned packaging on macOS and Windows, then published [`build-37505975254-d92b689`](https://github.com/npyrz/Cuesheet/releases/tag/build-37505975254-d92b689). This is a development prerelease, not the named beta milestone. Source package versions remain `0.1.0-alpha`; no `v0.5.0-beta` or `1.0.0` release exists. This audit changed documentation only and did not push, merge, tag or publish.
 
 **Numbering rule, because this table has now been renumbered once and will be again:** a phase or step that is **done is frozen** — Phases 0–7 and Steps 1–30 keep their numbers forever, because other documents, commits and this file's own retrospectives point at them. Everything **unbuilt renumbers freely**, so that a phase number always equals its position in the running order. The alternative — appending new phases and leaving the order to a footnote — buys a smaller diff once and costs every future reader a sentence like "do 7, then 10, then 11, then 8."
+
+---
+
+## Release readiness audit · 2026-10-06
+
+**Verdict: the core beta features are implemented, but the checkout is not ready for a named beta release; 1.0 is also incomplete.** A green suite establishes the tested paths, not every historical acceptance clause. This audit reviewed the plan’s completion clauses, current implementation/test entry points, README, security/release guides, package versions, workflows, live GitHub releases and the current commit’s runner results. It did not repeat paid vendor runs, drive a physical phone, observe Windows UI, or conduct an independent security audit.
+
+### Verification on the audited source
+
+| Check | Result |
+|---|---|
+| Local `npm run build` → `npm run typecheck` → `npm run lint` → `npm run format:check` → `npm test` | All pass in CI order on macOS, Node `v25.2.1`; 85 files, 1,257 tests passed, 9 skipped |
+| Current source `d92b689`, macOS and Windows, Node 22 | [Release run 37505975254](https://github.com/npyrz/Cuesheet/actions/runs/37505975254): all five checks, packaging and publication pass |
+| Fresh vendor CLI integration | Not rerun; `CUESHEET_E2E` remains opt-in and captured harness streams plus prior live acceptance are the evidence |
+| Dependency audit | Full tree: 15 affected packages (4 high, 11 moderate, 0 critical). `--omit=dev`: 4 (1 high, 3 moderate). These are npm advisory classifications, not proof of reachable exploits |
+| User/device acceptance | Earlier macOS browser evidence exists; complete keyboard, stranger-onboarding, physical tailnet/phone and Windows UI acceptance remain open |
+
+### Feature review
+
+Paths below are implementation and executable evidence, relative to this repository. “Implemented” does not close the limitations listed alongside it.
+
+| Feature / plan coverage | Implementation and tests | Assessment / remaining work |
+|---|---|---|
+| Toolchain, types, configuration, paths · 0–1 | `core/config.ts`, `paths.ts`, config/path/migration tests; six workspace builds | Implemented; relative Station workspace resolution was defective — fixed in source by Step 64 on 2026-10-15 |
+| Roles and leashes · 1, 9, 11 | `core/leash.ts`, `roles.ts`; `harness/workspace.ts`, `codex.ts`, role/leash/workspace tests | Implemented with disclosed bounds: subprocess shell writes bypass facade checks; Claude Code declares no role sandbox. Fuzzing and independent review outstanding |
+| Queue, streaming, stop, crash recovery · 2 | `daemon/queue.ts`, `bus.ts`, `server.ts`, `reconcile.ts`; queue/bus/server/reconcile tests | Implemented; project queues serialize their own runs, not every Station sharing a disk workspace across projects |
+| Harnesses and vendor independence · 3, 7, 9 | `harness/{claude-code,codex,ollama,contract}.ts`, captured streams and corresponding tests | Implemented: Claude Code/Codex; worker-only Ollama; mock. Third-party acceptance remains a 1.0 item |
+| Desk and Electron · 4–6, 11 | `ui/App.tsx`, client/store/components; reducer, runview, keys, first-run tests; `desktop/main.ts`, preload/build/release tests | Implemented; original Phase 7 run replay is reconstructed, complete keyboard walk and stranger first-run remain open; three Windows eyes-on items remain below |
+| Gates, verdicts, Holds · 7 | `core/{gate,verdict}.ts`, `daemon/harness-executor.ts`; `gate-run.test.ts` | Implemented; unreadable review abstains, NO holds, GO overrides. Reviews use workspace-wide diffs, including earlier dirty work |
+| Projects and isolation · 8 | `core/project.ts`, `daemon/projects.ts`; project/switch/migrate tests | Implemented for registry, history, buses and queues; workspace-path defect means logical project isolation does not guarantee the correct working directory |
+| Limits, routing, ledger · 10 | `core/{limits,fallback,ledger}.ts`, `daemon/usage.ts`, Desk limits/ledger | Implemented; unknown usage is not a percentage, Codex dollars remain unknown. Per-run dollar/elapsed-time budgets are proposed, not present |
+| Commons store, projection, capture, recall, sync · 12 | `daemon/{commons,projections,commons-inbox,mcp}.ts`; Commons, inbox, projection, MCP and sync tests | Implemented; operator resolves Git conflicts. Empty generated blocks could dirty existing instruction files at boot — fixed in source by Step 64 on 2026-10-15 |
+| CLI · 13 / 51 | `cli/index.ts` and real-daemon CLI tests | Implemented, including run/stop/standby/context/rewind; Caller and On-Call are separate unbuilt workflows |
+| SQLite, migrations, upgrade safety · 13 / 52–53 | `daemon/store-{sqlite,backend}.ts`, shared store contract and `profiles.test.ts` | Implemented; five captured profiles pass. Ten published builds lack captures; current floor assertion cannot detect new publications (Step 65) |
+| Updates, distribution, contributor docs · 13 / 54–55 | `scripts/update.mjs`, release/version scripts, both workflows, source-update/release tests, `docs/harnesses.md`, `examples/harness/` | Implemented; Phase 13 merged. Named milestone/version/changelog preparation remains; signed installed-update acceptance is optional and still unproven |
+| Local diagnostics · 13 / 56 | `daemon/diagnostics.ts`, `ui/components/DiagnosticsPanel.tsx`, force-kill/fatal-exception tests | Implemented with bounded, path-reduced local export; ordinary run history still stores prompt/work content |
+| Cache, briefs, review path policy · 14 / 57–58 | `core/{brief,ledger}.ts`, executor, gate-run/brief/ledger tests | Implemented; whole-file truncation and skipped review before payment. No bill estimate is a spend ceiling |
+| Repo map · 14 / 59 | `daemon/repomap.ts`, WASM grammars, projection tests; `docs/experiments/repo-map-2026-10-05/` | Implemented, off by default; two paired fixture tasks each saved one discovery call. This is limited evidence, not a universal savings guarantee |
+| Rewind and hooks · 14 / 60–61 | `harness/git.ts`, `daemon/hooks.ts`, executor/rewind routes; rewind/hooks tests | Implemented through API/CLI. Edits made by the operator during a run are included in its snapshots; hooks are trusted, not leashed. No Desk rewind control, persistent rewind-action record, or structured hook report on a thrown failure |
+| Context cost · 14 / 62 | `daemon/context.ts`, `context-audit.ts`, Desk panels and CLI integration tests | Implemented; current declared context estimates and observed-rate pricing, not historic size reconstruction or a bill |
+| Pocket · 15 / 63 | `daemon/pocket.ts`, store/redactor, UI pairing/settings; Pocket store/HTTP/UI helper tests | Implemented; both runner checks pass. Physical tailnet/phone and Windows UI remain open; background push unbuilt |
+| Remaining README/1.0 scope | Exit criteria, `SECURITY.md`, deferred table | Independent security review, pre-vendor redaction design, leash fuzzing, Linux, backup/restore, external harness proof remain; Caller/On-Call and plan mode stay deferred |
+
+### Why beta readiness is reopened
+
+1. **Wrong working directory is reproducible.** Loading project B’s `cuesheet.toml` with `workspace = "."` leaves the value relative. `createWorkspace` resolves it against the daemon process directory. A disposable two-directory reproduction returned the daemon directory instead of B; no agent ran and both directories were removed. The README’s sample configuration therefore can target the wrong repository. Step 64 must decide project-root versus config-directory semantics explicitly, including registry-stored configs; using `~/.cuesheet/projects/<id>` as a code workspace would repeat the problem. *(2026-10-15: fixed in source — relative means the project root in both locations; see Step 64.)*
+2. **Upgrade coverage is incomplete.** The live [release list](https://github.com/npyrz/Cuesheet/releases) contains fifteen publications; only five fixture directories exist. A passing `profiles.test.ts` cannot support “every published release” because its floor lists only those five. Missing tags are listed in Step 65. This is an evidence gap; this audit did not establish data loss.
+3. **Dependency findings require disposition.** Runtime audit flags MCP SDK, Fastify, fast-uri and smol-toml. The [SDK maintainer advisory](https://github.com/modelcontextprotocol/typescript-sdk/security/advisories/GHSA-6qxp-vccf-f47h) affects OAuth HTTP clients and explicitly excludes MCP servers; Cuesheet’s `mcp.ts` imports server transports. Do not call that an observed credential leak. Triage all findings, upgrade applicable dependencies and prove packaging compatibility in Step 66; no forced bulk upgrade was performed.
+4. **Acceptance and release preparation are unfinished.** Steps 43–45 retain their stated evidence gaps. Versions remain alpha, the named beta changelog/tag is absent, and automatic push releases produce `build-*`, not semantic milestones. Step 67 records a concrete candidate acceptance/release checklist. Optional signing is not a beta prerequisite.
+
+The existing 1.0 exit criteria remain in force. Step 63’s real-device work is a 1.0 requirement; proposing more features does not complete it. New feature choices below are recommendations inferred from the researched mechanisms and this audit’s gaps, not commitments or implemented behavior.
 
 ---
 
@@ -77,7 +227,7 @@ One UI build, three consumers (browser, Electron, later the phone). That is the 
 
 Phases 0–6 land you at **alpha**, and for a long time that was the whole document — it said so, in a sentence that has now been overtaken. Alpha shipped, and the honest ceiling moved: the features that make Cuesheet worth choosing over a terminal are gates, the Commons, the limits strip, and the phone, and the first of those is now done. So the plan continues past Phase 6 rather than handing off to a roadmap row.
 
-**Current state:** development is on the beta track in Phase 12; the latest release remains `v0.1.0-alpha`. “Working on beta” means closing the checklist below. It does not make an unsigned, migration-incomplete build a beta release.
+**Current state:** development is on the beta track with Steps 1–62 implemented and Step 63 awaiting device acceptance. The latest named milestone remains `v0.1.0-alpha`. **Beta release readiness is not established**: the 2026-10-06 audit reopened upgrade coverage and confirmed a workspace defect; Phase 16 records the closure work. **1.0 is not ready**: its unchecked exit criteria remain required.
 
 The sequencing is the plan's, not the README's. That table numbers features (M2, M3, M4…) for a reader deciding whether to care; it is a catalogue, not a work order, and the work has already jumped past M2–M4 to M5 once. What governs here is which unbuilt thing most changes what the product *is*.
 
@@ -87,7 +237,7 @@ The sequencing is the plan's, not the README's. That table numbers features (M2,
 |---|---|---|---|
 | 🟠 **Pre-alpha** | `0.0.x` | No installer. Runs from a checkout. Shapes and contracts are still moving; expect to delete state between runs. | You, and nobody else. |
 | 🟡 **Alpha** | `0.1.x` | Installable, unsigned. One harness, one station at a time, no gates. Config may break without migration. Run records may be discarded on upgrade. | People who will read a changelog and tolerate a wipe. |
-| 🔵 **Beta** | `0.5.x` | Feature-complete against the README's core thesis. Signed. Config format frozen with migrations. No data loss, ever. | Strangers, daily, on real work. |
+| 🔵 **Beta** | `0.5.x` | Feature-complete against the README's core thesis. Source checkout updates verified; signing optional for installers. Config format frozen with migrations. No data loss, ever. | Strangers, daily, on real work. |
 | 🟢 **1.0** | `1.0.0` | The README is true as written, minus the sections it marks optional. Security posture documented and reviewed. | Anyone. |
 
 ### Exit criteria
@@ -118,23 +268,24 @@ Verified first against `mock` writing and `claude-code` (Anthropic) reviewing �
 
 **Known limitation, still open:** a Gate reviews the *workspace diff*, so two Stations sharing a workspace are reviewed together. Per-Station attribution needs the Commons or per-cue diffs — carried into Phase 12's open questions rather than left here to be rediscovered.
 - [x] **Projects** — the app opens on one, switches between them, and remembers which you were in. Not a README milestone, which is itself the finding: it was assumed rather than specified. **Phase 8, done.** One daemon serves many; an alpha profile upgrades into it losing nothing; a switch disturbs no run. The launch surface, the missing-folder state and the keyboard route to the switcher were explicitly *not* ticked by that phase and were built in Steps 40–41; Phase 11 still says "the Desk rebuilt" because the project view, the run surface and the design system are Steps 42–44
-- [ ] **M4 · Commons** — in progress: the git-backed store and `CLAUDE.md`/`AGENTS.md` projections are done; approval, MCP recall and sync remain in Steps 48–50. *The durable layer the README argues for.* **Phase 12** — moved behind Projects because its own scoping question was unanswerable until a project was a thing, which was a dependency rather than a demotion
+- [x] **M4 · Commons** — the git-backed store, projections, approval inbox, MCP recall, and human-resolved cross-machine sync work. *The durable layer the README argues for.* **Phase 12, done** — moved behind Projects because its own scoping question was unanswerable until a project was a thing, which was a dependency rather than a demotion
 - [x] **M2 · Limits** — usage windows, pre-run warnings, ledger and seat-preserving fallback routing. *Users hit caps in week one; this is not a polish item.* **Phase 10, done.**
 - [x] `ollama` harness, so the local/worker story is real. **Phase 9, done.** This line used to say it was blocked by nothing but a missing install, which was wrong twice over: Ollama is a completion endpoint rather than an agent loop, so the `worker`-only reading the README already specifies is what made it small — *and then* the install turned out to be the remaining blocker after all, once a machine had one. Both halves of that were worth finding out in the order they were found
 - [x] **The Desk rebuilt** around projects, limits and roles — **Phase 11, done.** It now has a launch level above the project, a project view above the run, and a run surface ordered around findings rather than log arrival
-- [ ] Run store moved to SQLite behind `RunStore` (files won't hold up at thousands of runs) — **now Step 52**
-- [ ] Config migrations, and an upgrade that never discards run history — **now Steps 33 and 53**
-- [ ] Code signing + notarization on macOS; signed installer on Windows — **now Step 54**, together with auto-update, which depends on it
-- [ ] Crash and error reporting you can actually act on — local only, no telemetry — **now Step 56**
-- [ ] A `cuesheet` CLI that does what the README already prints — **now Step 51**
-- [ ] The files the README links to and the repository does not contain — **now Step 55**
+- [x] Run store moved to SQLite behind `RunStore` (files won't hold up at thousands of runs) — **Step 52, done.** `node:sqlite`, so no native module and no per-platform rebuild; the file store stays a supported choice behind `CUESHEET_RUN_STORE=files` and both are held to one executable contract
+- [ ] Config migrations and complete published-release upgrade coverage — **Steps 33 and 53 are implemented; continuing acceptance reopened on 2026-10-06.** The five historical captures pass replay, including SQLite/WAL preservation and incompatible-backend refusal. GitHub now lists fifteen published releases, and ten lack profiles; Step 65 closes the gap
+- [x] Source checkout updates from published release tags — **Step 54 revised on 2026-09-30 by maintainer clarification.** Clone-and-run distribution does not require signing. App/browser/CLI checks and a stopped-checkout update script pass both CI platforms on `68c1290` in [CI run 36875667986](https://github.com/npyrz/Cuesheet/actions/runs/36875667986)
+- [ ] Optional prebuilt installer signing and notarization — separate distribution hardening, no longer a Phase 13 prerequisite
+- [x] Crash and error reporting you can actually act on — local only, no telemetry — **Step 56, done**. Real force-kill and fatal-exception runs leave attachable reports; the tests pass on macOS and Windows CI
+- [x] A `cuesheet` CLI that does what the README prints — **Step 51, done**
+- [x] Repository contribution, security and harness docs, community templates and changelog-backed release notes — **Step 55, done in source**. GitHub private reporting is enabled; new files and issue forms take effect on GitHub when merged/pushed to the relevant branch
 
 **Beta → 1.0**
-- [ ] **M3 · Pocket** — QR pairing, tailnet serving, mobile standby. *The README leads with it; 1.0 can't ship without it.*
+- [~] **M3 · Pocket (retired from v1, 2026-12-02; the text below is the historical record)** — QR pairing, tailnet serving, mobile standby. **Step 63 implements the source and proves actual HTTP queues plus the built browser UI.** Real tailnet/physical-phone and Windows acceptance remain open. Foreground delivery is explicit; background push is not built
 - [ ] Security review of the daemon's network surface, pairing tokens, and redaction pack. The README already promises "not audited" — 1.0 is where that stops being acceptable
 - [ ] Leash enforcement fuzzed, not just unit-tested
 - [ ] `docs/harnesses.md` published and a third-party harness proven to work against it
-- [ ] Linux builds (the README calls it first-class)
+- [ ] Linux builds — **post-v1, not in the v1 scope**; a planned target; the current README correctly excludes it from tested, packaged platforms
 - [ ] Documented backup/restore of `~/.cuesheet`
 
 **Explicitly post-1.0** — README milestones M6 (Caller), M7 (On-Call), M8 (Fleet), M9 (Ecosystem). On-Call is a headline section and it will feel odd to defer, but it is opt-in, armed deliberately, and depends on Gates being battle-tested first. Shipping it before gates have real mileage is how you get a 3am patch nobody trusts.
@@ -540,7 +691,7 @@ Don't let signing block Milestone B. Just don't pretend it isn't there.
 **Done when:** README install notes match what a stranger actually experiences.
 
 ### Step 27 — CI matrix ✅ (green on both runners)
-GitHub Actions on `macos-latest` and `windows-latest`: install → typecheck → test → build the app. Upload installers as artifacts on tags.
+GitHub Actions on `macos-latest` and `windows-latest`: install → build → typecheck → lint → format-check → test → package the app. Every pushed commit gets macOS and Windows installers: `main` publishes a production release marked Latest, and every other branch publishes a prerelease. Manual runs upload workflow artifacts without publishing a duplicate release.
 
 **Done when:** a PR fails CI when a Windows-only path bug is introduced (add that as a test).
 
@@ -571,8 +722,8 @@ GitHub Actions on `macos-latest` and `windows-latest`: install → typecheck →
 ### Decisions Phase 6 settled
 
 - **One command sets the version; a test keeps it set.** `DAEMON_VERSION` is a literal so it survives bundling into an asar, which means nothing makes it track `package.json` — `/health` would answer `0.0.0` from a `0.1.0-alpha` build, and the first bug report would carry the wrong version. `node scripts/set-version.mjs <version>` writes all seven `package.json`s and the literal; `packages/daemon/src/version.test.ts` fails the build if they ever disagree. Generating `version.ts` at build time was the alternative and it is worse: a fresh clone would not typecheck until something had been built.
-- **The tag is checked against the tree.** `release.yml` refuses to build when `v0.1.0-alpha` does not match the version in `packages/desktop/package.json`. The version test proves the copies agree with *each other*; only this proves they agree with what you tagged.
-- **The release is a draft, always.** The workflow uploads installers and stops. Publishing is a person pressing a button, which for an unsigned alpha is the difference between a release and an accident.
+- **Release channels follow branches.** The original alpha process required a matching semantic-version tag and stopped at a draft for human review. That was superseded on 2026-09-22: every branch push now gets a unique automatic build tag and a published release. `main` is the production channel and is marked Latest; every other branch is explicitly a prerelease. The package version remains independent and still has to agree across the workspace.
+- **Every pushed commit means no shared concurrency group.** GitHub keeps at most one pending run in a concurrency group, replacing an older pending run when another push arrives. The release workflow therefore lets pushes run independently instead of silently dropping an intermediate commit's release.
 - **`extraResources` and `uiIndexCandidates` are one decision in two files.** The builder puts the Desk at `<resourcesPath>/ui`, which is the first path `src/ui-entry.ts` looks for. If they ever stop agreeing, the packaged app opens the "Desk has not been built" dialog — verified by mounting the dmg, not by reading the config.
 - **The asar holds two files.** `main.cjs` and `preload.cjs`, because `build.mjs` already bundled the daemon, fastify and ws into them. `node_modules` is excluded *explicitly*: this is a workspace, so `node_modules/@cuesheet/*` are symlinks, and symlinks in an asar fail only once packaged. For the same reason the three `@cuesheet/*` entries moved to `devDependencies` — after bundling they are build-time inputs, and electron-builder should not be trying to package them.
 - **Electron is pinned exactly.** `electron-builder` refuses a range outright: it downloads platform binaries for one specific release. A reproducible installer wants a reproducible runtime anyway.
@@ -690,7 +841,7 @@ The run was then answered **no** at the standby and landed `held`, with the verd
 - **A reviewer's sandbox comes from its role, not from its prompt.** The README says a reviewer "cannot write to the workspace". `--sandbox read-only` is what makes that true of the subprocess. `caller` gets the same treatment ahead of M6 — a Caller that could edit is not a Caller.
 - **`probe()` may answer the auth question honestly when the CLI is cheap about it.** `claude-code` reports `authed: true` optimistically, because Claude Code has no free auth query and a throwaway prompt would cost tokens on every poll of `/stations`. `codex login status` costs nothing, so this harness asks. Two harnesses answering the same field with different confidence is fine; pretending otherwise would mean making the good case worse.
 - **Another vendor's noise is not this run's output.** Codex logs `rmcp::transport` errors to stderr on every run when a configured MCP server is not listening — a fact about the operator's `~/.codex/config.toml`, not about the run. Filtered narrowly, on the module path rather than on the word `ERROR`, so a real failure still reaches the log.
-- **The CLI is now the thing blocking the README's own example.** `cuesheet run --engineer opus --review codex` is printed in the README and `packages/cli` is one line: `export {}`. Gates were the reason that snippet did not work; they are not any more.
+- **The CLI became the thing blocking the README's old example.** `cuesheet run --engineer opus --review codex` appeared in an earlier README while `packages/cli` was one line: `export {}`. Gates were the reason that snippet did not work; they were not any more. Step 51 later replaced the example with the configured cuesheet command the daemon actually accepts.
 
 ---
 
@@ -1511,9 +1662,9 @@ A test that pointed `gitBin` at a file that does not exist found it, which is ex
 
 The non-obvious half is the *first* commit, since `.gitattributes` is staged in the same `git add -A` as the first fact — so it is fair to ask whether it governs its own commit. **It does**, checked rather than assumed: `git ls-files --eol` reports `i/lf` for a fact whose working copy is `w/mixed`, and the committed blob has no carriage returns. Git reads attributes from the working tree at stage time, not from `HEAD`. The test asserts the committed bytes rather than the file's presence, because "the rule is written down" and "the rule was applied" are different claims.
 
-**Two smaller decisions that will matter later.** `rev-parse --git-dir` rather than looking for a `.git` directory, so a commons the operator turned into a worktree or a submodule is not re-initialised underneath them. And a file somebody hand-edited into something unparseable is *skipped* by `list()` rather than failing it — Step 48's inbox is where a malformed fact gets shown to a human, and it is unreachable if listing throws.
+**Two smaller decisions that will matter later.** `rev-parse --git-dir` rather than looking for a `.git` directory, so a commons the operator turned into a worktree or a submodule is not re-initialised underneath them. And a file somebody hand-edited into something unparseable is *skipped* by `list()` rather than failing it — one damaged operator-owned file cannot make every healthy fact disappear. Step 48 settled the inbox as a boundary for new captures, not a repair UI for files already in the approved repository; malformed approved files remain a manual repair in the plain-text store.
 
-**`history()` reports a reason rather than collapsing into an empty list.** A repository with no commits, a missing `git` and a broken one are three different things, and the store distinguishes "cannot" from "nothing" everywhere else — `committed` plus `reason` on every write is that same discipline. Step 48's inbox has to be able to say *history is unavailable* rather than *nothing has happened*.
+**`history()` reports a reason rather than collapsing into an empty list.** A repository with no commits, a missing `git` and a broken one are three different things, and the store distinguishes "cannot" from "nothing" everywhere else — `committed` plus `reason` on every write is that same discipline. Step 48 carries the same distinction on approval: the Desk says when a fact was accepted but its Git history could not be recorded.
 
 **One bug worth recording because nothing would have caught it.** `remove` reached its sibling through `this.get(...)` inside a returned object literal. That works while the method is called as a method and breaks the moment anyone destructures the store or hands `remove` to a callback — and every test called it the one way that works. The reader is now a hoisted closure like every other helper in that scope, with a test that destructures the store deliberately.
 
@@ -1562,29 +1713,110 @@ This is the question Phase 8 existed to make answerable, and the answer is a lay
 
 **Everything outside the marker pair is treated as somebody else's data.** It is preserved byte for byte. A missing pair is appended; an incomplete or duplicate pair refuses rather than guessing which handwritten bytes belong to Cuesheet. Context paths are also confined to their declared project or user root, because `contextFiles` is an extension seam and an extension seam must not become an arbitrary filesystem write.
 
-### Step 48 — The approval inbox
+### Step 48 — The approval inbox ✅
 
 Captured memories land in an inbox, not in the store. Approve, edit, or discard from the Desk.
 
 The README is blunt about why and the reasoning should not be softened during implementation: *"without a gate, agent-written memory drifts, duplicates, and quietly poisons every future session."* `approval = "auto"` exists in the config for people who want it; it is not the default.
 
-**Done when:** a run that writes a memory shows it as pending, and nothing reaches `CLAUDE.md` until a human says so.
+**Done when:** a run that writes a memory shows it as pending ✅, and nothing reaches `CLAUDE.md` until a human says so ✅.
 
-### Step 49 — MCP recall
+#### What the work settled
 
-An MCP server exposing `memory_search` / `memory_write`, registered through `writeConnectors()` — inert in all three harnesses today, for this.
+**Pending is a storage boundary, not a status flag on a fact.** Captures live in `~/.cuesheet/commons-inbox`, beside rather than inside the Git-backed Commons. The distinction matters because the approved store commits with `git add -A`: an `inbox/` directory under that repository would be swept into history by the next approved mutation even if the projector ignored it. Projections read only `CommonsStore`, so pending bytes have no route into `CLAUDE.md` or `AGENTS.md`.
+
+**Capture is project-scoped; review is global.** `POST /projects/:id/commons/captures` reads that project's live `[commons].approval` policy and tags the draft for that project. `GET /commons/inbox` and its approve/discard routes are global because there is one inbox, just as there is one Commons; every item carries its project IDs and provenance. This keeps the daemon free of an "active project" while giving every client the same approval boundary.
+
+**`inbox` is the schema default and `auto` is a named opt-out.** `[commons]` is now a live config table for `approval = "inbox" | "auto"`; absence runs through the schema to `inbox`. Auto approval uses the same committed-store and projection path as an explicit approval, but is reachable only from a project that wrote `approval = "auto"`. Other already-documented Commons keys remain preserved and inert until their own steps.
+
+**Approval is the promotion transaction.** The Desk opens each captured title, body, fact id, tags and project scope as editable fields. Approval refuses to overwrite an existing fact silently, writes the edited fact with the original Station, Run and capture time, regenerates projections, and only then removes the pending file. A failed write or projection leaves the item retryable. Discard removes only the pending item.
+
+**The hook existed before the MCP tool.** The project capture route was the HTTP seam Step 49's `memory_write` connector then reused. That kept Step 48 testable end to end before recall existed, and now keeps both entry points behind the same policy: a capture posted with Run and Station provenance appears in the Desk and cannot reach a context file until the approve route succeeds.
+
+### Step 49 — MCP recall ✅
+
+An MCP server exposing `memory_search` / `memory_write`, registered through `writeConnectors()` — live for Claude Code and Codex, and deliberately inert for mock and Ollama because neither has an MCP client to configure.
 
 Why both static files *and* a server: files cost nothing and are always loaded, including by the local models of Phase 9 that will never reliably decide to call a tool; the server carries the long tail that would blow a context budget if pasted into every session.
 
-**Done when:** a Station recalls a fact that is *not* in its projected file, and a local model that never calls the tool still sees the projected ones.
+**Done when:** a Station recalls a fact that is *not* in its projected file ✅, and a local model that never calls the tool still sees the projected ones ✅.
 
-### Step 50 — Sync
+#### What the work settled
+
+**The MCP server is another route on the daemon, not another process.** `/mcp` is a stateless Streamable HTTP endpoint built on the official SDK. The Commons, approval policy and project runtimes already live behind the daemon's one loopback port; a stdio sidecar would have needed a second way to find all three, and the packaged Electron app would have needed a second Node entry point solely to start it. Stateless is enough because both tools read durable state on every call and never need a hidden session.
+
+**Harnesses register the endpoint through the CLI that owns their config.** Claude Code gets a user-scoped HTTP server through `claude mcp add`; Codex gets the same endpoint through `codex mcp add --url`. `writeConnectors()` is finally live, and the daemon invokes it only after the port is listening so the CLIs' health checks have something to reach. Registration is idempotent, skips a CLI that is not installed, and degrades to the static projection if one runtime refuses the change rather than making Cuesheet itself unavailable.
+
+**`memory_write` crosses the Step 48 boundary instead of finding a back door around it.** It requires project, Station and Run provenance; Cuesheet adds those identifiers to the brief for the MCP-capable CLI harnesses, then the tool hands the capture to the same service as `POST /projects/:id/commons/captures`. The configured `inbox` or `auto` policy therefore decides both paths, and the tool cannot write an approved fact by accident.
+
+**Search is global only when the caller asks for the global Commons.** `memory_search` accepts a project id and then returns user facts plus facts tagged for that project. Omitting the id searches the operator-owned store across projects — the explicit route by which a Station can recall a fact absent from its current projection. The run brief tells a Station to pass its project normally, so cross-project recall is a deliberate query rather than the default.
+
+**Ollama gets the static half assembled into its brief.** It has neither an MCP client nor an always-loaded context file, and `contextFiles: []` has said so since Step 35. The executor now prepends the approved user and project facts for any runtime with no declared context file. That proves the second half of the done-when against the actual local-model shape instead of pretending a file exists that Ollama reads.
+
+The protocol test uses an MCP client, not a direct HTTP assertion: it negotiates the transport, lists both tools, recalls a fact absent from the project's generated file, and sends a write that appears in the approval inbox with its Run provenance. A second end-to-end run captures the exact brief handed to an Ollama-shaped harness and finds the projected fact there.
+
+### Step 50 — Sync ✅
 
 A git remote the operator controls. Push, pull, and a conflict that a human resolves rather than a merge strategy that silently picks.
 
-**Done when:** two checkouts of the same Commons converge, and a conflicting edit on both sides surfaces instead of vanishing.
+**Done when:** two checkouts of the same Commons converge ✅, and a conflicting edit on both sides surfaces instead of vanishing ✅.
 
-**Done when (phase):** a fact learned by `claude-code` on one machine is in `codex`'s context on another, with no vendor involved in moving it.
+**Done when (phase):** a fact learned by `claude-code` on one machine is in `codex`'s context on another, with no vendor involved in moving it ✅.
+
+#### What the work settled
+
+**The remote belongs to the repository, not to a project.** There is one
+Commons and the daemon has no active project, so reading `[commons].sync` from
+whichever project happened to load last would make one project redefine every
+other project's destination. `origin` lives in the Commons Git config and the
+global Desk/API surface configures it. Older `sync` config keys remain
+preserved but inert, like the other path overrides the built-in store does not
+yet honor.
+
+**Pull is a real merge and a conflict is product state.** Cuesheet fetches and
+merges without `ours`, `theirs`, rebase, force, or an automatic abort. A clean
+divergence gets an ordinary merge commit. An overlapping edit leaves Git's
+markers and both wordings in the fact file, returns the exact conflicted paths,
+and replaces pull/push in the Desk with **continue after resolution**. That
+continuation refuses obvious remaining markers, stages the operator's edits,
+and records the merge under the Cuesheet identity. It is the point at which a
+human's decision becomes history.
+
+**An unresolved merge stops new history rather than poisoning it.** The store
+checks for unmerged paths before its usual `git add -A`; a fact can still be
+edited to resolve the file, but a normal write cannot accidentally commit
+conflict markers as if it were a completed memory. Writes, removes, pulls,
+pushes, configuration, and continuation share one serialized operation queue,
+so a fact commit cannot cross a fetch or merge halfway through.
+
+**Fresh checkouts do not require a hidden clone path.** New Commons repositories
+choose `main` explicitly because Git's default differs by machine. Before sync,
+any local plain-file state is snapshotted; two independently initialized stores
+can then merge their identical attributes roots with unrelated-history support.
+This keeps the Step 46 promise — the folder works before a remote exists — while
+letting a second machine attach after the first already has history.
+
+**Projection happens only after coherent state.** A successful pull or completed
+resolution regenerates all context targets. A conflicted pull does not project
+a half-merged or temporarily unparsable fact. The phase test writes a
+user-scoped fact with `claude-code` provenance on one machine, pushes it to a
+bare remote, pulls it through a second daemon, and finds it in that machine's
+Codex `AGENTS.md`; no model vendor participates in transport.
+
+**The network boundary stays Git's.** Cuesheet adds no account, hosted relay, or
+credential store. The operator supplies any Git URL their installed Git can
+authenticate to, and HTTPS userinfo is redacted from API responses and errors.
+
+**The sync suite is spawn-bound, and Windows CI proved it.** Exercising real
+Git means a `pull` is two dozen `git` invocations and the conflict test drives
+three checkouts through about a hundred process spawns. On the Windows runner
+that put two tests past Vitest's 5s default — which then tore down the temp
+dir under a still-exiting `git` and reported an `EBUSY` rmdir as a second
+failure on top of the first. The file states its own budget and retries its
+cleanup; neither is a sleep, and a genuine hang still hits the ceiling. It is
+the companion to the rule the daemon suites already follow — wait on
+conditions, never on a clock — because the same runner that is too slow for a
+fixed sleep is too slow for a default budget meant for pure functions.
 
 ### Open questions to settle in the work, not now
 
@@ -1601,51 +1833,378 @@ A git remote the operator controls. Push, pull, and a conflict that a human reso
 
 Most of this phase is already written down as unticked boxes in [Exit criteria](#exit-criteria); what it adds is step shape, ordering, and the dependency chains that two adjacent checkboxes hide. The 1.0-only items — the security review, leash fuzzing, Linux, M3 · Pocket — stay in that list rather than moving here.
 
-### Step 51 — The CLI that the README already documents
+### Step 51 — The CLI that the README already documents ✅
 
-`packages/cli/src/index.ts` is one line: `export {}`. The README prints `cuesheet run --engineer opus --review codex` and a Quickstart built around `npx cuesheetd`, and a note admitting the flags are "the shape it is heading for" rather than something you can type.
+`packages/cli/src/index.ts` was one line: `export {}`. The original plan
+described a README example, `cuesheet run --engineer opus --review codex`,
+which had already been removed from the current README. The live daemon
+accepts a named cuesheet from a project's configuration, so the CLI and the
+updated README use `cuesheet run --cuesheet ship "prompt"` instead. The
+Quickstart's `npx cuesheetd` remains the daemon entry point.
 
 This is the largest honesty debt in the repo. Phase 7 removed the reason it was empty — Gates were the blocker and are not any more — and Phase 8 gives the commands a project to run against.
 
-**Done when:** every command printed in the README runs, or the README stops printing it. No third option.
+**Done when:** every command printed in the README runs ✅.
 
-### Step 52 — SQLite behind `RunStore`
+#### What the work settled
+
+**The CLI is a daemon client.** The workspace package now installs a real
+`cuesheet` binary with a shebang and executable mode on POSIX, as `cuesheetd`
+does. It discovers the daemon through its lockfile, probes health before
+issuing a command, and sends project and run operations to the same routes as
+the Desk. It has no private run path or second configuration parser.
+
+**A command selects a project from where it runs.** The CLI resolves the
+current directory and chooses the deepest registered project containing it,
+including when invoked in a subdirectory. `--project ID` is explicit for
+scripts or a terminal elsewhere. A missing or unregistered project produces
+an actionable error; it never silently runs against the most recently opened
+project, because the daemon has no active project.
+
+**The run syntax follows the implemented execution model.** Named cuesheets
+already carry Station order and Gate placement, so the old `--engineer` /
+`--review` proposal would have introduced a second way to define a workflow.
+`run --cuesheet NAME "prompt"` queues the configured workflow and prints its
+id; a bare run uses the first Station. `stations`, `runs`, `show`, `stop`,
+and `answer` provide the corresponding read and control paths. The end-to-end
+test registers an isolated project through the CLI, resolves it from a nested
+directory, queues a named cuesheet, and reads the resulting daemon record.
+
+### Step 52 — SQLite behind `RunStore` ✅
 
 The interface was cut for this in Step 10, and the seam has held through everything since. Two places already show the file store's scaling through: `reconcileInterruptedRuns` is O(all runs ever) by its own comment, and `store.list(limit)` reads directories to answer.
 
 `node:sqlite` is in Node 22, which removes the native-module risk that motivated files in the first place — the Decisions table's stated reason to revisit *"once packaging is proven"*, and packaging is proven.
 
-**Done when:** a store with 10,000 runs opens the Desk as fast as one with ten, and the file store still passes the same suite so an operator can choose.
+**Done when:** a store with 10,000 runs opens the Desk as fast as one with ten ✅, and the file store still passes the same suite so an operator can choose ✅.
 
-### Step 53 — Migrations as a mechanism
+#### What the work settled
+
+**The packaging risk that chose files in Step 10 was checked, not assumed.** `node:sqlite` is compiled into the runtime rather than installed: nothing was added to any `package.json`, nothing is rebuilt per platform, and the asar contains no binary it did not contain before. The half that mattered was Electron, and the app was launched to find out rather than reasoned about — the embedded daemon in Electron 44 opens a database, imports and serves a history. On a runtime without the module at all (Node 22.5–22.12), `openRunStore` opens the file store instead and says nothing, because that is an environment fact the operator did not choose; an operator who *asks* for `sqlite` and cannot have it gets an error, because that was a decision.
+
+**The seam held, and the two places it did not are the honest ones.** `RunStore` grew exactly two optional methods, `unfinished()` and `close()`, and every existing caller compiled unchanged. Both exist because the backends genuinely differ: a database can be asked for the runs a crash stranded at any age, and a file store cannot — so `reconcile.ts` keeps its 200-run window for the store that needs it and asks the store that does not. Stating that difference in the interface is better than the alternative considered, which was to make `unfinished()` mandatory and implement it on files as a full scan: that would have made the contract uniform and the behaviour a lie.
+
+**The three transitions moved into `store.ts` before the second store was written.** `newRunRecord`, `applyRunUpdate` and `applyRunFinish` are now shared, so "finish without a cost keeps what the run accumulated" is one function rather than two implementations that agree today. A backend chooses where the bytes go; it does not get to choose what a transition means.
+
+**`RUN_STORE_CONTRACT` is the deliverable, more than the store is.** Twenty-one behavioural checks, importing no test framework — the same shape as `harness/contract.ts`, and for the same reason: the README invites harnesses from outside the repo, and a Postgres-backed store for a shared daemon is the next thing somebody writes. Both suites run it; each store then tests only what is true of its own medium. The file store passed it unmodified on the first run, which is the evidence that Step 10's interface was drawn in the right place.
+
+**Numbers, on this Windows machine.** At the store: `list(50)` against 10,000 runs is 0.11 ms on SQLite and 11.5 ms on files, and SQLite is flat from 2,000 to 10,000 while files grows with the directory. Writing those 10,000 runs takes 0.5 s against 12.9 s. Through the daemon, measuring the two requests the Desk actually issues when a project opens:
+
+| Runs in the project | `GET /runs?limit=50` | `GET /ledger` |
+|---|---|---|
+| SQLite, 10 | 12.4 ms | 14.9 ms |
+| SQLite, 10,000 | 11.9 ms | 51.8 ms |
+| Files, 10 | 12.1 ms | 16.0 ms |
+| Files, 10,000 | 15.6 ms | 1,057 ms |
+
+**The done-when is ticked on the run list and the ledger is stated rather than hidden.** The list is flat — HTTP round-trip dominates it at both sizes, which is what "as fast as one with ten" means in practice. `GET /ledger` is not flat on either backend, because `buildLedger` reads every run in the project by design; SQLite makes it twenty times cheaper (52 ms against 1.06 s) but it is still O(runs). Fixing that means denormalising per-Station spend into columns and aggregating in SQL, which is a schema design task justified by a number this measurement does not produce — 52 ms is below perception. It is recorded here so the next person who makes a project ledger slow knows where it came from.
+
+**Switching the default backend would have emptied the Desk, so it imports.** The run directories on disk are read once, when the database is created, and **left where they are**: `CUESHEET_RUN_STORE=files` afterwards still shows the same history, so the escape hatch does not depend on a backup nobody took. Both halves were exercised against a real profile rather than a fixture — seven runs from earlier phases, including a `held` one with seventeen events and a patch, imported by the Electron app on open and then read back identically by the file store.
+
+**Half of Step 53 arrived here, and it is the half that prevents damage.** The database carries SQLite's own `user_version`, and a build that finds a version it does not understand refuses to open rather than writing to it. A migration that runs once and is recorded is still Step 53's work; a downgrade quietly corrupting a newer store is the failure that could not wait for it.
+
+### Step 53 — Migrations as a mechanism *(implemented; published-profile coverage reopened)*
 
 Step 33 performs one migration. This makes it a system: versioned config, versioned store, a migration that runs once and is recorded, and a refusal to open state written by a *newer* build rather than corrupting it.
 
-**Done when:** every released version's state opens on the current build with nothing lost, proven by keeping the old profiles around and running them in CI.
+**Step 52 already installed two pieces of this**, and the remainder is what the step is now for: the run store is versioned (`user_version`) and refuses a newer one, and the file-store-to-SQLite import is a migration that runs once, detected by that version. Neither is *recorded* anywhere a person can read, config is still unversioned, and nothing runs an old profile in CI.
 
-### Step 54 — Signing, notarization, auto-update
+**Done when:** every released version's state opens on the current build with nothing lost, proven by keeping the old profiles around and running them in CI. **Reopened on 2026-10-06:** five of fifteen published releases are captured; see Step 65. **Historical acceptance (2026-09-30):** all five releases published at that checkpoint, including the first SQLite release `build-36170856000-bb9ab14`, have captured profiles and pass on both `macos-latest` and `windows-latest` in [CI run 36808020503](https://github.com/npyrz/Cuesheet/actions/runs/36808020503), source commit `bbd62c6`, verified on 2026-09-30. Replay includes committed SQLite/WAL state and full events for that release.
 
-One chain, not three checkboxes: macOS notarization is a precondition for `electron-updater` working without a Gatekeeper prompt, and an unsigned auto-updater is worse than no auto-updater. Windows SmartScreen reputation accrues only to a signed binary, and only over time, which makes the signing date a dependency for every install after it.
+#### What the work settled
 
-Step 26 documented the honest unsigned position. This is where that stops being acceptable, because an app that cannot update itself is not one people keep.
+**"Every released version" was four, not one.** Before this step the plan's own language assumed a single release, `v0.1.0-alpha`. `gh release list` says otherwise. Three beta prereleases (`build-…-150f136`, `-4cf40ba`, `-8a7d891`) were published with installers by the per-commit release workflow, and anybody could have installed them. They sit on the other side of Phase 8 from the alpha: a registry, per-project file stores, and a Git-backed Commons that changed between them. A profile per release is the honest reading, and the capture script makes four as cheap as one. The source-control commits after them, `88a2ee9` (Step 52's SQLite store) included, never shipped, so no user has a `runs.db` that a release wrote. That is why there is no SQLite profile yet. The next release adds the first.
 
-**Done when:** a stranger's install updates itself with no terminal, no quarantine flag and no SmartScreen dialog — and a release that fails to notarize fails the pipeline rather than shipping.
+**CI cannot build an old tag, but it can carry what one wrote.** Step 33's real-profile upgrade was a one-off recorded in prose, because the tests could not reproduce it. `scripts/capture-profile.mjs` turns that recipe into a program. It builds the tag in a worktree, runs that release's own `startDaemon` and `harnessRuntime` in a child process with a scratch `HOME`, and drives it only through the HTTP routes it shipped, adding Stations the way its Desk did, so the config on disk is what its writer produced. It runs a completed run, a declined one and a gated one, a second project, Commons facts and a pending capture. It leaves one run parked on a standby and one queued behind it, then ends with **SIGKILL**. The fixtures are the harness-fixture rule applied to state: written against what a real build left behind, never against this repository's memory of it.
 
-### Step 55 — The repository as a product
+**The oracle is the old build.** Before killing it, the script records what that build answered over its own routes (`manifest.json`). `profiles.test.ts` holds the current build to that answer route by route: projects and their roots, Stations, the run list, every run's record, event count and diff, the Commons facts and the pending inbox. The one permitted difference is that a run left mid-flight comes back `interrupted`. Asserting against the files instead would test this codebase's reading of an old format against itself. The suite was also checked the other way round. Removing the SQLite import, the reconcile, or Step 33's config move each turns it red, failing 4, 8 and 2 cases respectively.
 
-The README links to `docs/harnesses.md` twice, `CONTRIBUTING.md` once and `SECURITY.md` once. **None of the three files exist**, so all four links 404 on GitHub today. `.github/` holds two workflows and nothing else — no issue templates, no PR template, no code of conduct, no changelog.
+**The step found a real bug in Step 52, which is the failure it exists to prevent.** `openSqliteRunStore` wrote `user_version = 1` in autocommit and *then* imported the file store in its own transaction. An import that failed partway (a disk error, a kill, a run directory copied under a second name) left a database that claimed to be current and held no history. Every later open read that version and skipped the import for good. The runs were still on disk and would never be shown again, which is the quietest kind of loss there is. Schema, import and version bump are now one transaction, so the version is only ever written by the commit that carries the rows it vouches for. The new test makes the failure real rather than injected, using a duplicated run directory that trips the primary key. It fails against the Step 52 code and passes now. The window was only ever open on unreleased builds, so no published profile carries the damage. A developer checkout that hit it would show an empty project over intact run directories, and deleting `runs.db` makes it import again.
+
+**The migration log records and never decides.** `~/.cuesheet/migrations.jsonl` gets one line per migration that changed something: which build, when, what moved or was imported, and for which project. `GET /migrations` serves the same list. Step 33 argued against a marker file because "a marker is a third thing that can disagree with the two it describes", and that argument still holds, so every migration still guards on the state it is about to change and nothing reads the log to choose what to do. A migration that did nothing writes nothing. The profile test holds it to that: the second boot over an upgraded profile leaves the log, and every project's answers, exactly as the first boot left them. Creating a brand-new `runs.db` for a brand-new project is not logged, because a store that never existed has not been migrated.
+
+**Config is versioned differently from the store, and the difference is deliberate rather than an omission.** `cuesheet.toml` accepts a top-level `version`, where absent means 1 and 1 is the alpha format, and every table since has been additive. A higher number raises `ConfigTooNewError` *before* the schema runs, so "upgrade Cuesheet" is never mistaken for a list of fields that look like typos. Because it is a `ConfigError`, `addStation` refuses to write into a newer file, and a test holds the file byte-identical after the refusal. What config does *not* get is "runs once". That file is usually committed and shared by people on different builds, and rewriting it on load would hand every teammate on an older build a file their build refuses. So when version 2 exists, its upgrade runs in `parseConfig` on every read and never touches disk. No writer stamps `version = 1` today, and no empty migration list was built for config: a mechanism with nothing in it has proven nothing, and the refusal is the half that prevents damage.
+
+**A refusal was taking down the whole daemon, and checking the documentation against the code is what found it.** Before this step, the project the daemon boots into was built inside `startDaemon`. A `runs.db` from a newer build (Step 52's refusal) or a newer `cuesheet.toml` (this step's) therefore threw out of the boot, and one project's files stopped every project from being served. The Desk had nothing to show but a failed start. Now the daemon starts regardless: the refusal is logged, `/projects` answers, and that project's routes return `409` with the reason until a newer build opens it. It is the line Step 33 drew for a failed migration, applied to a refused one. A config that is merely *broken* still stops the boot, deliberately, because that is the operator's typo and an empty Desk would hide it. The same check found that a runtime opened its store *before* loading its config, so every retry of a refused project leaked a database handle, which on Windows also pins the directory. The config now loads first. Both behaviours have tests, and the boot test fails with the old rethrow put back.
+
+**The store's schema became a list.** `RUNS_SCHEMA_MIGRATIONS` is ordered, each entry is applied once inside the migration transaction, and `RUNS_SCHEMA_VERSION` is derived from the last entry rather than maintained beside it. A test holds the order. The only entry is version 1, kept exactly as Step 52 shipped it, because an entry that has already run on somebody's disk is history, not code to improve.
+
+**Two things the capture found about the old builds that were worth knowing before trusting a fixture.** A run waiting on a standby is `running` in the alpha's record and `standby` in the betas', and only the event stream agrees between them. The script first waited on the record and hung. The `web` project's run is `failed`, because its Station's leash (`src/**`) refused the mock's write at the workspace root. That is left in rather than tidied up: a failed run is history like any other.
+
+#### Phase 13 acceptance audit, 2026-09-30
+
+The fifth published release, `build-36170856000-bb9ab14`, now has a profile
+captured from its exact tag in a built, isolated worktree. The capture still
+uses that build's HTTP answers as the oracle and ends in SIGKILL. SQLite adds
+one requirement the original file-only script missed: committed rows can still
+be in WAL. Capture recovers them with SQLite, scrubs only the JSON/patch text
+columns, vacuums away old path bytes and checkpoints the WAL. Replay relocates
+those same columns with JSON escaping on Windows; integrity checks protect
+both operations. Database fixtures are explicitly binary in Git attributes.
+No profile record or manifest was hand-written.
+
+The capture also found a real runtime hole. `CUESHEET_RUN_STORE=files` over a
+SQLite-only release showed an empty Desk; over an imported database it could
+show only the older directories. Those directories are a backup, not a mirror.
+The file selection now refuses with a project-scoped 409 before touching the
+database. SQLite-to-files export is not implemented. File-origin profiles still
+open under both choices; the SQLite profile opens losslessly under SQLite and
+is byte-identical after the incompatible choice is refused. This supersedes
+Step 52's historical claim that selecting files afterwards shows all history.
+
+The latest release runner, [36806837821](https://github.com/npyrz/Cuesheet/actions/runs/36806837821),
+ran Step 56's crash tests successfully on Windows. Two older suites exceeded
+Vitest's 5s default: alpha profile replay and a Commons HTTP/Git check. Both now
+have explicit 30s test/hook ceilings; profile cleanup retries Windows file
+locks. These are condition-driven checks, not fixed sleeps. The expanded suite
+and all five checks passed both platforms in [CI run 36808020503](https://github.com/npyrz/Cuesheet/actions/runs/36808020503)
+on source commit `bbd62c6`. All five local checks also pass: 72 test files,
+1,118 passed tests and 9 skipped. Step 53 is now complete. [Release run 36807984200](https://github.com/npyrz/Cuesheet/actions/runs/36807984200)
+passed those checks on both platforms, then refused packaging for the missing
+Apple/Windows signing credentials; it published nothing.
+
+#### What the profiles do not prove, stated so nobody assumes it
+
+- **They were captured on macOS.** CI replays them on Windows, which proves Windows reads them. A profile *written* on Windows differs in path strings, and the test's substitution covers only the home directory: backslash-escaped in JSON and TOML, raw elsewhere. A Windows-captured profile is worth adding the first time a Windows release is cut from a Windows machine.
+- **They were driven through `mock`.** Stores keep events verbatim and are harness-agnostic, so a Claude Code or Codex run is the same shape on disk. Different *events* inside it are the harness fixtures' job, not this suite's.
+- **They come from the release's daemon, not its installer.** The Electron app embeds the same daemon over the same `~/.cuesheet`, and nothing the shell adds is state, but it is still a different binary than the one downloaded.
+- **Two formats stay unversioned, on purpose.** The file store's `run.json` has not changed since Step 10, and a Commons fact is a Markdown file a person may edit. Neither has had a breaking change to version against. Each gets a version on its first breaking change, and the profiles are what will say whether the change broke anything.
+- **The Desk's own browser storage** (the remembered project, a collapsed panel) is per-viewer convenience, and it is not covered.
+- **Each new publication needs its own capture.** The first SQLite release is now captured. Step 54 originally made signing mandatory; the maintainer subsequently clarified source distribution and made installer signing opt-in. With the revised default unsigned packaging path, every new release must be captured with `scripts/capture-profile.mjs`. The floor test in `profiles.test.ts` names the releases covered by this audit; it cannot notice a newer one, because the network is not a test dependency.
+
+### Step 54 — Published releases and source checkout updates ✅
+
+**Scope revised by the maintainer on 2026-09-30:** people clone the repository,
+build it and use Cuesheet as an app, CLI or browser. An included script checks
+this repository for a release and updates the checkout. Signing and notarization
+are optional for prebuilt installers; they are not required for this distribution.
+This explicitly replaces the original signed-installer/terminal-free done-when,
+rather than silently counting a different result as proof of it.
+
+**Done when:** a source checkout checks published releases through the app,
+browser and CLI; an included script updates a stopped, clean checkout to the
+exact release and rebuilds it without discarding user data; local changes,
+divergence and downgrades are refused; and failed installation/build can recover
+the previous checkout. The updated source suite must pass macOS and Windows CI. ✅ Verified on source commit `68c1290` in [CI run 36875667986](https://github.com/npyrz/Cuesheet/actions/runs/36875667986), 2026-10-01.
+
+#### Source distribution implementation
+
+`npm run update:check` queries public GitHub releases and fetches the exact tag
+from this repository into a private Git ref, comparing commit ancestry rather
+than the source version shared by earlier releases. It changes no checked-out
+source. The daemon supplies the same check at startup and every four hours;
+`GET /updates` and `POST /updates/check` serve every client. App menus, the Desk's
+launcher/project/palette and `npx cuesheet updates` expose it without selecting
+a project. `--tag RELEASE_TAG` opts into a specific published prerelease.
+
+`npm run update` requires the daemon stopped and the checkout clean, then
+fast-forwards, runs `npm ci` and rebuilds all packages. It leaves `~/.cuesheet`
+and ignored local files untouched. A private Git lock serializes updates;
+local commits or edits are never forced away. A failed install/build restores
+and rebuilds the previous revision when the tracked checkout still matches the
+release; changes made meanwhile refuse automatic recovery. Stop Vite as well:
+it has no daemon lock. Restart the app/daemon after the script finishes. The
+HTTP installer endpoint refuses source updates because rebuilding a live daemon
+or Vite tree is not a safe installation path.
+
+Signing is now opt-in via Actions variable `CUESHEET_SIGNED_RELEASE=true`.
+The default release workflow builds unsigned convenience installers and retains
+its five source checks. Explicitly signed builds still require valid credentials,
+platform verification and notarization; their updater remains separate.
+
+**Verification:** eleven new source-update tests use real Git and npm against two fixture release
+commits in a path with spaces. They exercise checking without source mutation,
+fast-forward/rebuild, preserved local state, ignored-file collision refusal,
+local edit/untracked/running/concurrent-update refusal,
+divergence/downgrade refusal, failed-build rollback/rebuild, coalesced HTTP checks
+and API errors, including repositories with only prereleases or no releases.
+A CLI integration check proves no active project is needed. All five checks
+pass locally: 73 test files, 1,130 passed tests and 9 skipped. The live GitHub
+check reports this development checkout ahead of the current release without
+downgrading it. The Desk update dialog and retry control were exercised against
+an isolated daemon with an available-release fixture. On 2026-10-01, [release run 36875660969](https://github.com/npyrz/Cuesheet/actions/runs/36875660969)
+passed all five checks and unsigned packaging on Windows for `68c1290`:
+1,134 passed tests and 5 skipped, including all eleven source-update tests.
+macOS passed build/typecheck/lint/format but failed the older partial-diff stop
+test. Its fake harness could receive abort after its file became visible and
+before subscribing, stranding the test and teardown. The fixture now signals
+readiness at its cancellation boundary and checks an already-aborted signal;
+the test waits on that condition instead of polling the file. This test fix is
+local and uncommitted; build, typecheck, lint, format-check and all 1,130 local
+tests pass after the fix (9 skipped). The separate CI run was canceled by a higher-priority
+request in its concurrency group. Its retry, [CI run 36875667986](https://github.com/npyrz/Cuesheet/actions/runs/36875667986),
+passed all five checks on both platforms for the same source commit `68c1290`.
+That completes the revised source-update acceptance and Phase 13's source
+criteria. The earlier Release failure remains recorded; push the local fixture
+fix and verify its checks before merging. No new release was published, and all
+five currently published releases still have captured profiles.
+
+#### Earlier signed-installer work (retained as optional capability)
+
+The original acceptance required a stranger's installer to update with no
+terminal, quarantine flag or SmartScreen dialog and to fail publication if
+notarization failed. The audit found no signing credentials or identities; that
+installed acceptance was not completed and is not being claimed here. The
+source-distribution requirement above supersedes it by explicit user direction.
+
+#### What the work settled
+
+**The release path now refuses unsigned output.** Local packaging remains an
+unsigned development path. CI uses a separate signed configuration that requires
+Apple signing/notarization credentials and a Windows publisher certificate,
+sets `forceCodeSigning`, and validates the resulting platform signatures. The
+Mac job additionally checks the stapled notarization ticket and Gatekeeper
+assessment. A missing notarization credential is fatal before packaging; the
+builder's default of silently skipping it is not acceptable here. Both runner
+jobs must succeed before a draft with all installers and update assets is made
+public. The exact secret and variable names are in the release guide.
+
+**A commit tag is not an application version.** All earlier per-commit releases
+carried the same `0.1.0-alpha` version. An updater comparing installed and offered
+versions would see no change. CI now stages an increasing prerelease version
+from the source version, workflow run number and attempt before building every
+workspace, including the daemon's version literal. Source maturity stays alpha
+until the beta bar is met; neither signing nor a branch name earns that badge.
+
+**Only main's signed installs follow Latest.** Checks happen on startup and every
+four hours; downloads are automatic and installation requires the operator's
+restart confirmation. Branch prereleases and local builds do not auto-update.
+The runtime explicitly excludes GitHub prereleases and downgrades, independently
+of the source version's alpha/beta suffix. Manifests and blockmaps now ship with
+the installers, and the Mac ZIP remains load-bearing for Squirrel.Mac.
+
+**An update is a daemon operation even though Electron owns the installer.**
+`GET /updates`, `POST /updates/check` and confirmed `POST /updates/install` expose
+one injected service to every client. Standalone daemons report unavailable.
+The application and tray menus call those routes. An attached shell cannot
+claim ownership of another process's shutdown. Restart acknowledges its HTTP
+request, stops queues and flushes stores, and only then calls `quitAndInstall`.
+That ordering matters on Windows, where calling the updater first starts the
+installer before the normal quit event. Shutdown failure or timeout refuses the
+installation. Ordinary quitting never silently installs a download.
+
+**What is verified and what is not.** Local tests exercise coalesced checks,
+failed verification and retry, explicit restart consent, duplicate requests,
+shutdown ordering and failed shutdown, credential refusal and increasing version
+precedence. The real signed-packaging command was also run without credentials
+and failed before packaging, as intended. Build, typecheck, lint, format-check and the full suite passed on macOS:
+69 test files, 1,105 passed tests and 9 skipped. The first test attempt was
+sandbox-blocked from listening on loopback; the permitted rerun passed.
+An unsigned arm64 package also launched with an isolated temporary home, served
+`/health`, and reported `/updates` unavailable. These checks do not prove a
+signed installer or a stranger's update, and a Windows signature alone cannot
+promise SmartScreen reputation. That observation remains part of installed
+acceptance.
+
+
+### Step 55 — The repository as a product ✅
+
+At planning time the README linked to absent `docs/harnesses.md`, `CONTRIBUTING.md` and `SECURITY.md`. The Step 55 audit found that a later README rewrite had removed those links, but not filled the documentation gap. `.github/` still held only the two workflows. The missing guides, issue and PR templates, code of conduct and changelog are now present and linked from the README.
 
 - `docs/harnesses.md` — the one the README calls "the highest-leverage contribution", and the 1.0 bar already requires a third-party harness proven against it. Three shipped harnesses of three genuinely different shapes is the material to write it from.
 - `SECURITY.md` — a disclosure path. The README makes real security claims (loopback by default, short-lived pairing tokens, leashes) and tells people it is not audited; that combination needs somewhere to send a finding.
 - `CONTRIBUTING.md`, code of conduct, issue and PR templates, and a changelog that releases are cut from rather than written after.
 
-**Done when:** no link in the README 404s, and someone can file a good bug report or a first harness PR without asking a question first.
+**Done when:** no link in the README 404s, and someone can file a good bug report or a first harness PR without asking a question first. ✅ Source and authoring path verified; GitHub publication follows the normal merge/push workflow.
 
-### Step 56 — Errors you can act on, locally
+#### What the work settled
+
+**The extension guide follows the code, including its limits.** `docs/harnesses.md`
+explains every interface member, the difference between permissions and declared
+confinement, capture-before-mapping, cache accounting, aborts, connectors and
+registration. The packages are private workspaces, not an already published SDK;
+there is no automatic plugin loader. The old reference's example declared a
+sandbox without implementing one, so it now points to the runnable guide.
+`examples/harness/echo-worker.mjs` and its check script exercise the real public
+contract in a temporary workspace with no model calls. They are not registered
+as a real vendor. The example passes its own typecheck and runs in the ordinary
+test suite. This does not tick the separate 1.0 bar for a third-party production
+harness.
+
+**The disclosure route is real, not just a URL.** GitHub's reporting-setting API
+returned `enabled: false` before this work. Private vulnerability reporting was
+enabled and read back as `enabled: true`. `SECURITY.md` describes that route,
+redacted reproduction details, the current unauthenticated loopback boundary,
+subprocess leash limits, absent automatic secret redaction and current release
+support. It promises neither an audit nor a response SLA. The code of conduct
+provides public moderation and private-contact-request paths without inventing
+a maintainer email address. No report, issue or message was submitted.
+
+**A bug form asks for the evidence this product needs.** It asks for the exact
+release tag or commit (old installers reused the same app version), OS/client,
+harness/model/role, reproduction, expected/actual behavior and sanitized evidence.
+The proposal form, PR template and contributor guide carry scope and validation
+expectations. Blank issues stay enabled for the documented private-contact
+fallback. These templates are source deliverables; GitHub's issue
+chooser uses the default branch (`main`), so its new forms appear after merge
+there, not merely because files exist in this checkout.
+
+**Release notes now have a source before the release exists.** `CHANGELOG.md`
+contains cumulative Unreleased changes and the five published tags verified
+against GitHub. The publish job checks out the build's exact commit and runs
+`scripts/release-notes.mjs` before creating its draft. Missing, duplicate or empty
+sections refuse publication. Per-commit releases take the cumulative Unreleased
+section and label it as such; the release guide describes moving entries at a
+named milestone. Tests cover section boundaries, CRLF, missing content and
+branch-name escaping; a local preview verified the real changelog's output.
+No release was published in this work.
+
+**Verification:** 71 local Markdown paths/anchors across the README and public
+guides resolved. README public links were checked; the old Codex docs URL
+redirected away from the CLI documentation, so it now points to the verified
+OpenAI Codex repository. GitHub's issue form link correctly requires sign-in.
+Both issue forms parse with unique field ids and required evidence fields.
+Build, typecheck, lint, format-check and tests passed on macOS: 71 test files,
+1,109 passed tests and 9 skipped. The later Phase 13 audit passed all five checks
+on both macOS and Windows in CI run 36808020503, including these tests.
+
+
+### Step 56 — Errors you can act on, locally ✅
 
 Crash and error reporting with no telemetry — the constraint the README sets and the Non-goals section defends. A log an operator can find, a crash that names what it was doing, and a bug report that can be pasted rather than reconstructed.
 
-**Done when:** a crash mid-run leaves something a stranger can attach to an issue, and nothing leaves the machine unless they attach it.
+**Done when:** a crash mid-run leaves something a stranger can attach to an issue, and nothing leaves the machine unless they attach it. ✅ Proved with real subprocess crashes on macOS and Windows in CI run 36808020503.
+
+#### What the work settled
+
+**Diagnostics belong to the daemon.** `GET /diagnostics` names the local log and
+its availability; `GET /diagnostics/report` returns a text attachment. Both are
+also served under `/api`. The Desk offers a preview, copy and download on the
+launch surface as well as in an open project and its command palette. A terminal
+can export the same report with curl. The bug form and README explain how to
+find it without reconstructing a profile. Nothing sends a report to a service.
+
+**Crash context survives the process that would have explained it.** The daemon
+synchronously checkpoints run/status/Station transitions, with project and
+Station identifiers hashed, under `~/.cuesheet/diagnostics`. An unclean previous
+session is recorded at the next start; normal run-store reconciliation records
+which runs it marked interrupted. `uncaughtExceptionMonitor` records a fatal
+exception without suppressing Node's exit. Electron renderer/child-process loss
+and startup/shutdown errors use the same sink. A force-kill or native crash has
+no final stack trace: the checkpoint says what was active, not why the OS ended
+it. Current and two rotated 512 KiB logs bound retention. Unwritable diagnostics
+degrade the export to an explicit unavailable response and do not block runs.
+
+**A report selects metadata before anything reaches disk.** It contains versions,
+OS/architecture, timestamps, run IDs, state transitions, error classes, known OS
+error codes and stack file basenames/line numbers. It never copies error messages,
+model output, tool arguments, private paths, prompts or patches from run history.
+That is deliberate: arbitrary exception messages often contain the secret a
+string-redaction pass would miss. Hashed identifiers are not a promise of
+anonymity; the operator previews and reviews the report before attaching it.
+Ordinary run history still contains the work and is not a diagnostic attachment.
+
+**Verification:** automated tests force-kill one real daemon mid-run and crash
+another with an uncaught exception, then restart them and export reports over
+the API. Both preserve the partial events and land the run interrupted. Tests
+also exercise payload exclusion, owner-only file permissions on POSIX, clean
+shutdown, log rotation and unavailable storage. The Desk preview was exercised
+in the browser with an isolated temporary home; clipboard copy and downloaded
+report bytes were verified too. Build, typecheck, lint, format-check and the
+full suite passed on macOS: 72 test files, 1,115 passed tests and 9 skipped.
+The later Phase 13 audit verified these diagnostics tests passing on Windows
+in release run 36806837821; that run failed on two older suites' 5s budgets,
+not the crash tests.
 
 ---
 
@@ -1669,7 +2228,7 @@ The finding is in Phase 10 and the detail is worth repeating at the point of wor
 
 **Done when:** a run that hits a warm cache shows a hit rate, two runs with the same `tokensIn` and different cache mixes show different prices, and a harness that reports nothing about caching still produces a valid `Cost`.
 
-### Step 58 — The brief has a budget
+### Step 58 — The brief has a budget ✅
 
 `ctx.brief` is assembled by the daemon and handed to a harness. Nothing caps it.
 
@@ -1681,7 +2240,43 @@ Two places this bites, both real today. A reviewer in a Gate is handed the *whol
 
 **Done when:** a Gate over a 40k-line diff sends a bounded brief and says what it left out, a lockfile-only change skips review on a path rule rather than a line count, and a run refused for budget is refused before it spends anything.
 
-### Step 59 — The repo map
+- [x] **A Gate over a 40k-line diff sends a bounded brief and says what it left out.** `gate-run.test.ts` puts a 40,000-line `package-lock.json` in a real git workspace beside the engineer's change, with `max_brief_bytes = 60000`. The reviewer is handed a brief under 60,000 bytes containing the engineer's file whole, the lockfile named and not shown, and the gate's record carries `elided: ["package-lock.json"]`.
+- [x] **A lockfile-only change skips review on a path rule rather than a line count.** Same harness, a gate with no `skip_if_diff_under` at all and an unsatisfiable `require`/`distinct_vendors`, and `never_review = ["**/package-lock.json"]`. The gate lands `skipped` with a `never_review` reason, and the reviewer was **never called** — no brief, no `StationCost` row.
+- [x] **A run refused for budget is refused before it spends anything.** Twice, because there are two places it can be: a prompt over `max_brief_bytes` gets `413` from `POST /runs` and the run list stays empty; a prompt that fits an engineer but not the review contract fails the run at the reviewer step with "Nothing was sent", and that reviewer's `run()` is never entered.
+
+All three are proven against `mock` harnesses over real `git`, on this Windows machine. No real vendor has been handed an elided brief yet, and the change has not been through the macOS runner.
+
+#### The skip was happening after the money was spent
+
+The finding that reshaped the step, and it was in the cuesheet the README prints: `{ station = "reviewer" }` comes **before** `{ gate = "default" }`. The gate cue was the only place `skip_if_diff_under` was evaluated, so a "skipped" gate had already run its reviewer — the existing test for it used a reviewer that said nothing parseable and still passed, because the skip discarded a review it had paid for. The lever existed to save tokens and saved a standby.
+
+`gateSkip` is now exported from `core/gate.ts` and asked twice with the same inputs: once by the executor before each reviewer, against the next gate cue after it, and once by the cue itself, which reaches the same answer and records it. A reviewer whose gate will skip is announced on the stream and not run. Moving the decision rather than duplicating it was the point; `evaluateGate` calls `gateSkip` first, exactly where the inline check used to be.
+
+#### What the work settled
+
+- **One matcher, moved, not copied.** The leash's `compile` and its two option comments now live in `core/glob.ts`, and both `leash.ts` and the gate's path rules import it. It moved out of `leash.ts` because that module imports `node:fs/promises` and `gate.ts` imports nothing from disk — the same reason `roles.ts` exists. The platform test is written inline there rather than imported from `paths.ts`, which reaches `node:path` at load.
+- **`always_review` beats both other rules**, including `never_review` on the same file. Two rules disagreeing about a path is a config mistake, and the safe reading of a mistake in a safety check is "look at it".
+- **`skip_if_diff_under` now counts lines outside `never_review`.** A three-line fix that also churned the lockfile is a three-line fix. Without per-file data — an unreadable diff — the old whole-diff count still applies.
+- **Elision drops the largest files first, not the last ones.** Keeping files in patch order until the budget runs out makes what a reviewer sees depend on how paths sort, and `package-lock.json` sorts before `src/`. Smallest-first keeps the most files and drops the lockfile, the bundle and the snapshot; `always_review` paths are placed ahead of that ordering; survivors are emitted in the patch's own order.
+- **The budget is on the whole assembled brief**, Commons prefix included. `withCommonsContext` became `commonsPrefix` so the prefix could be measured rather than wrapped around a brief that had already been sized. The elision note is inside the budget too — `fitPatch` shrinks the space for the patch by the overrun and retries, which terminates because the space strictly decreases.
+- **Bytes for the ceiling, tokens only for display.** `max_brief_bytes` is exact; a token count is an estimate at four bytes a token and every place it is printed says "estimated". A ceiling should not move when an estimate does. It is optional in the schema with `DEFAULT_MAX_BRIEF_BYTES = 200_000` applied by the daemon — the reviewer's old character cap — so `Limits` literals written before it still typecheck, and an upgrade changes *how* a large diff is cut, not how much a review may cost.
+- **`413`, not `409`.** Step 38's refusal is a conflict with the state of a usage window; this one is the request being too large, which is what `413` says. Both clients already show the daemon's `error` verbatim.
+- **Paths come from the `+++` line, not the header.** `diff --git a/my b/file b/my b/file` is ambiguous because git does not quote spaces; `+++ b/<path>` is not. Octal-quoted names (`core.quotepath`) are decoded so a glob sees `café.ts` rather than `caf\303\251.ts`.
+
+#### Phase 14's third open question, answered for now
+
+*"Whether elision can be honest"* — yes, by saying so in two places. The reviewer is told in its brief which files it did not see and asked not to approve them by implication, and the gate's `GateReport` carries `elided` with their paths. That is additive to the run record, absent on every run that elided nothing and on every run recorded before this step.
+
+#### What this step deliberately did not build
+
+- **The Desk displays landed in Step 62.** The palette labels the typed prompt's token estimate, and Gate results name `GateReport.elided` files. The CLI already printed the prompt estimate labelled as one.
+- **No vendor endpoint for exact counts**, by the README's no-credential promise, as the step said.
+
+#### Two existing tests time out under the full suite on this machine — *closed in Step 59*
+
+`gate-run.test.ts`'s "passes when a second vendor approves" and "continues when a human overrides the hold" each take about 1.5–2s alone and exceed vitest's 5s default when all 74 files run in parallel here. **Clean `HEAD` fails the same two the same way**, timed before this step's change was applied, so it is load on this Windows box rather than this step. Recorded here so the next person running the suite locally does not chase it.
+
+### Step 59 — The repo map ✅
 
 A symbol index of the workspace, rendered into the projection as part of the generated block: files, their exported symbols, and where they live. Regenerated on change, stable-ordered.
 
@@ -1693,7 +2288,69 @@ Where it lives is a dependency-direction question with an unobvious answer: `cor
 
 **Done when:** a cold run on a mapped repo reaches its first edit in measurably fewer tool calls than the same run unmapped, and regenerating the map twice produces no diff.
 
-### Step 60 — Rewind, for every harness
+- [x] **A cold run on a mapped repo reaches its first edit in measurably fewer tool calls than the same run unmapped.** Measured on Windows on 2026-10-05: two tasks, each run in fresh Claude Code sessions against identical scratch repositories and prompts, with the treatment order reversed for the second task. Both unmapped runs made `Grep, Read, Read` before the first successful edit; both mapped runs made `Read, Read`. All four patches passed the fixture tests and independent behavior assertions. The production mapper and projection generated the 950-byte map; it added 998 context bytes including its wrapper. [Captured streams, manifest and method](docs/experiments/repo-map-2026-10-05/README.md) record the result. Cold means a new session/workspace, not a controlled vendor prompt cache. This proves one saved discovery call per task on a small synthetic repository; it does not establish general, financial or multi-vendor savings.
+- [x] **Regenerating the map twice produces no diff.** At three levels: `core/repomap.test.ts` renders the same bytes whatever order files arrive in; `daemon/repomap.test.ts` renders a real repository twice through the real grammars and compares; and `projections.test.ts` boots a daemon, runs twice through HTTP, and compares `CLAUDE.md` byte for byte across the second run — after showing that a file added between runs *does* reach it.
+
+#### The default is off, and that is the answer to Phase 14's first open question
+
+*Whether the map belongs in the context file at all* turned out to have a sharper version than the one written down. The context files are usually **tracked**. A map in `CLAUDE.md` changes whenever the repository's shape does, and every change is a dirty file in the next run's `git diff` — which is what Step 58 just finished making a Gate's reviewer read carefully. On by default, every project with a Gate would start reviewing its own table of contents.
+
+So `[repo_map] mode` is `"off" | "projection"`, defaulting to `off`, which matches how the Commons projection already behaves: it writes nothing until a project has facts. A project that turns the map on has asked for the file, so a map *does* create one. The mitigation is Step 58's, and it composes: put the context files in a gate's `never_review`. The MCP-recall placement is not built; `mode` is an enum so it can arrive without a rename. `GET /projects/:id/repo-map` answers whatever the mode, so an operator can see what the map would cost before paying for it.
+
+#### The bundled app would have had no map, and only running the bundle found it
+
+`web-tree-sitter`'s ESM build calls `createRequire(import.meta.url)` while it initialises. esbuild, bundling into the desktop's CJS main process, empties `import.meta`, so the packaged app's daemon threw on its first map — caught, recorded, and silent, which is the worst kind of missing feature. Build, typecheck, lint, format and test were all green over it: none of them runs the bundle.
+
+It was found by bundling a probe with the desktop's exact esbuild options and running it. `build.mjs` now defines `import.meta.url` as the bundle's own file URL — main only, since the sandboxed preload has no `require` — and the banner restates `"use strict"`, because esbuild puts a banner *above* its own directive and a directive that is not first is just a string. That second one was caught by checking whether the bundle still refuses a `with` statement.
+
+#### What the work settled
+
+- **Grammars are vendored `.wasm`, not npm dependencies.** Each grammar package also ships a native binding and a `node-gyp-build` install script; Cuesheet uses only the wasm, and pulling in the rest would put exactly the native-module risk the plan named back in the tree. `packages/daemon/grammars/README.md` records versions and SHA-256s. The parser runtime is the exception — it must match the inlined `web-tree-sitter` JavaScript exactly, so it is resolved from the pinned dependency and copied beside the grammars by the desktop build.
+- **Three grammars, not four.** Plain JavaScript reads through TSX, a superset of JS plus JSX; the one construct where they disagree, `<T>x` casts, cannot occur in a `.js` file. `.ts` keeps the TypeScript grammar because there it can.
+- **Wasm is handed over as bytes.** What `Language.load` and `Parser.init` do with a *path* depends on what emscripten decides the environment is, and inside a bundle inside an asar that decision is the most likely thing to be wrong. Reading the file ourselves removes the question.
+- **No line numbers.** They are content-derived and therefore technically stable, but one added import shifts every symbol beneath it, and the map would churn — and miss the cache — on edits that changed nothing about the repository's shape.
+- **Grouped by directory.** The first render repeated full paths and overflowed 24 KB on this repository with seven files dropped; grouped, the whole repository is about 21 KB, roughly 5,300 tokens estimated, with nothing dropped. Over the cap, whole directories go from the end of the sorted order — stable as files are edited, which dropping by size would not be.
+- **After the facts, inside the same block.** Prompt caching is prefix-based; the facts change when a person approves one, the map whenever the shape moves. The volatile part goes last.
+- **Rebuilt at run start, not at enqueue.** A run that waited behind another one should see the shape that run left. The executor calls an optional `refreshContext` before its first Station; the daemon supplies a single-project regeneration, and only when that project's mode is on. A failure is swallowed there and reported by the route — a missing map costs an agent some `ls` calls, never the operator their run.
+- **Cheap enough to be the policy.** Cold, this repository maps in about 0.8 s; warm, 0.18 s, because files are re-parsed only when size or mtime moves. Compiled grammars are shared process-wide.
+- **`git ls-files -co --exclude-standard -z`**, so `.gitignore` is git's problem, not a reimplementation; a plain walk skipping `node_modules`, `dist` and dotfiles outside a repository. Python's "exported" is the underscore convention, and `__all__` is deliberately not read — it is a runtime value, and a map that half-evaluates Python is worse than one that states its rule.
+
+#### The Windows test timeouts, closed here
+
+Step 58 recorded two `gate-run.test.ts` tests that timed out under the full suite on this machine and on clean `HEAD`. This step's grammar tests added load and made it four. `gate-run.test.ts`, `repomap.test.ts` and the repo-map projection tests now carry the 30 s budget `commons.test.ts`, `profiles.test.ts` and `source-updates.test.ts` already use for git-heavy suites — a budget, not a wait; every wait inside is still on a condition. The full suite passes locally: 76 files, 1,178 tests.
+
+#### A defect this step found and did not fix: a relative `workspace` is relative to the daemon
+
+The first draft of the projection test configured its Station with `workspace = "."` — the README's own example — and the mock engineer wrote `cuesheet-mock.md` into **the Cuesheet checkout running the suite**, after which the run's diff ran `git add -A -N` there. `createWorkspace` resolves a Station's workspace with `path.resolve`, so a relative one is relative to the daemon's process directory, not to the project whose `cuesheet.toml` named it. With one daemon serving many projects, `workspace = "."` in project B points B's agents at wherever the daemon was started; in a packaged app that is wherever the OS launched it. The leash is no help — it checks containment *within* the resolved workspace, which is already the wrong directory.
+
+Stations written by the Desk carry absolute paths, which is presumably why nothing has hit this. The test now uses an absolute path. The fix — resolving a relative workspace against the directory of the config file that declared it, at load time — changes config semantics and belongs in its own change, not inside a repo-map step.
+
+#### The live measurement, completed 2026-10-05
+
+The environment blocker expired: Claude Code was installed and authenticated.
+`scripts/measure-repo-map.mjs` now reproduces the comparison with four explicit
+live runs, or replays the saved counts without using a model. Each run starts from
+the same 20 source/test files and instructions. Only the production map projection
+changes. The script refuses to overwrite evidence and stops on an unsuccessful
+session or failed independent check. All four sessions used Claude Code 2.1.221
+and reported `claude-sonnet-5`. Total tool calls fell from six to five in each
+pair as well as the pre-edit count falling from three to two. The reported
+usage-equivalent valuation across all four was $0.410481 on a subscription;
+cache mixes were uncontrolled, so no dollar-saving claim is made. The map remains
+off by default. Evidence lives in `docs/experiments/repo-map-2026-10-05/`.
+
+Capture replay and all five repository checks passed on Windows for the finished
+change: 82 test files, 1,231 tests passed and 10 skipped. The measurement stays
+outside CI; replay reads the captured streams without invoking a model.
+
+#### What was not done in the original implementation
+
+- **The measurement** was deferred then; the 2026-10-05 comparison above closes it.
+- **The relative-workspace defect**, above.
+- **The packaged app was not launched.** The bundle was exercised by a probe built with its exact options; an installer has not been built and opened, so `extraResources` delivering `grammars/` is configured and unit-tested by path, not observed.
+- **Languages beyond TS/JS/Python**, and exports inside `declare module` or namespaces. The map is a table of contents, not an index.
+
+### Step 60 — Rewind, for every harness ✅
 
 `cuesheet rewind <run>` reverse-applies a run's stored patch.
 
@@ -1703,7 +2360,35 @@ The rail: refuse when the working tree has moved under the patch rather than app
 
 **Done when:** a run that made a mess is undone from the record, and a rewind that would conflict refuses with the conflicting paths named.
 
-### Step 61 — Hooks as cues, and the capability question
+- [x] **A run that made a mess is undone from the record.** `rewind.test.ts`: in a workspace that already holds the operator's uncommitted edit and an untracked file, an engineer edits a tracked file and creates a broken one. `POST .../rewind` reverses both, and the operator's edit and file are exactly as they were. `cuesheet rewind` drives the same route.
+- [x] **A rewind that would conflict refuses with the conflicting paths named.** The operator fixes the broken file by hand; the rewind answers `409` naming `src/broken.ts` and writes nothing — including to `README.md`, which on its own would have reversed cleanly.
+
+Proven with a mock engineer over real `git`, on Windows, through HTTP. No real vendor's run has been rewound yet; nothing in the path depends on which harness wrote the files, which is the point of the step, but that is an argument and not an observation.
+
+#### The record the plan relied on was not the run's
+
+*"Every run record already holds `diff.patch`; this step is mostly the CLI surface"* — and `diff.patch` turned out to be the wrong document. It is `git diff` after `git add -A -N` when the run ends: **everything uncommitted in the workspace**, which is the run's work plus the operator's own edits plus every earlier run's that was never committed. That is a reasonable thing to show a reviewer and has been since Phase 7, whose "Gate reviews the workspace diff" limitation is the same fact seen from the other side. Reversed, it would have undone the operator's work along with the run's, and the "already dirty" workspace it would have done that to is the normal one, not an edge case.
+
+So the step first had to make the record it was supposed to read. The executor now snapshots the workspace before its first Station and after its last — `git add -A` and `git write-tree` against a **temporary index**, seeded from a copy of the real one so git's stat cache spares it re-hashing the tree — and stores `git diff --binary --no-renames before after` as `rewind.patch`, beside `diff.patch` and never instead of it. The operator's index is never touched and no ref or commit is made in their repository: the trees are unreferenced objects that `git gc` may prune, which is fine because the patch between them is already in Cuesheet's store.
+
+#### What the work settled
+
+- **Two documents, two names, two tables.** `diff.patch` keeps meaning what every client already reads it as. `rewind.patch` is new, and in SQLite it is a new `rewinds` table rather than a column on `diffs`, so that nothing can read one as the other. That is schema **2**, added as an entry in `RUNS_SCHEMA_MIGRATIONS` — the first use of Step 53's mechanism for a real change rather than the first version. File-origin history imported into a fresh database carries its `rewind.patch` along.
+- **The profile suite caught the migration as a change, correctly.** The SQLite-era profile expected no `runs-schema` record and got one per project. The fix reads each captured database's own `user_version` before boot and expects a migration exactly where it is below this build's — derived from the profile, as that test's rule requires, and right for a future profile captured at schema 2. No profile was edited.
+- **All or nothing, by `git apply` rather than by care.** Without `--reject`, `git apply` checks every hunk before writing any. The conflict list comes from re-checking each file's section on its own, only after the whole patch has refused — parsing `git apply`'s stderr would be shorter and wrong under a different `LANG`, the same reason `parseNumstat` reads columns.
+- **"Already rewound" is its own answer.** If the patch will not reverse but *will* apply forwards, the tree is where it was before the run. A second press of the button should say that, not report a conflict.
+- **Files the run created leave the index too.** Rewinding deletes them, and the intent-to-add marker the workspace diff left on them would otherwise show as a deletion in `git status`.
+- **Refused while any run in the project is active**, and for a run that has not finished. A rewind writes files; doing that under a running agent is two writers in one workspace, the failure the one-at-a-time queue exists to prevent. Two rewind requests are serialised per project, so the second reads the first's result.
+- **An empty patch is recorded.** "This run changed nothing" and "this run predates rewind" are different answers, and `hasRewind` on the run detail lets a client tell them apart before offering the button.
+- **Line endings follow git, found on this machine.** With `core.autocrlf=true` a rewound text file comes back CRLF even if it was LF, because `git apply` writes through git's conversion — `git checkout -- file` semantics. Forcing the setting off was the alternative and was rejected: the copied index's cached blobs were made under the operator's settings, so the two would disagree file by file. Content is restored; bytes are restored up to line endings. Stated in the reference rather than discovered in a bug report.
+
+#### What this step deliberately did not build
+
+- **A Desk button.** The route is the product; drawing it belongs with the run surface, and it should ask `dryRun` first so it can say *why* it is unavailable before the operator presses it.
+- **A record of the rewind on the run.** Rewinding changes the workspace, not the run, and appending events to a finished run's log is a new kind of write nothing else does. Worth deciding with the Desk button, since that is where "this run was rewound" would be read.
+- **Attribution beyond the snapshot.** Edits the operator makes *while* a run is going land between the two snapshots and are attributed to the run. Distinguishing them needs a filesystem watcher or per-write recording through the workspace facade, and the facade only sees writes made through it — a shelled-out `sed` is invisible, as Step 36 recorded.
+
+### Step 61 — Hooks as cues, and the capability question ✅
 
 A `hook` cue kind: run a command after a Station finishes, with the run's id, diff and status on stdin. Formatters, test runs, a notification, a commit.
 
@@ -1713,7 +2398,38 @@ The seam is the one Gates went through — cues were already an ordered list, an
 
 **Done when:** a hook cue runs the project's formatter after every engineer step regardless of which vendor ran it, and the capability question is answered in writing — either `capabilities` is on the interface or there is a recorded reason it is not.
 
-### Step 62 — What your context already costs
+- [x] **A hook cue runs the project's formatter after every engineer step regardless of which vendor ran it.** `hooks.test.ts`: two engineers on two harnesses with different `vendor`s, each followed by `{ hook = "format" }`. The formatter is a real program in its own process — a Node script, run through `process.execPath` — that upper-cases the workspace's `.txt` files and logs its stdin. Both files come out formatted; the run records two `ok` hook reports, one after each engineer; and each invocation was handed the run's id and the run's own change *so far* (the first sees only the first engineer's file).
+- [x] **The capability question is answered in writing.** Below. The answer is "no `capabilities` bag", and the reason is recorded — together with the one place the daemon was already breaking the rule, which is now fixed.
+
+#### The capability question: no bag, a typed member per question, and never `id` or `vendor`
+
+The step was written as though `Harness` could say nothing about what a runtime supports. By the time it was reached that was no longer quite true, and how it had stopped being true is the answer. `roles` says which seats a runtime can fill (Step 13). `contextFiles` being empty says it reads no context file, which is what makes the daemon inline Commons facts into an `ollama` brief (Step 47). And `confinement?(role)` (Step 42) is exactly the third example the plan gave — *"this one enforces a sandbox itself"* — added as one optional method answering one question, with a type that can say "unknown".
+
+So the decision is the pattern those three already follow, made a rule:
+
+- **When the daemon starts branching on what a runtime can do, the interface gains a specific, optional, typed member for that one question.** Optional so a third-party harness written before it keeps working and means "no" or "unknown" by omission; typed so the answer can carry more than a boolean when it needs to, as `Confinement` does.
+- **No `capabilities: string[]` or flags object.** A bag invites strings nobody checks, drifts between harnesses silently, and makes "what does the daemon actually depend on?" unanswerable from the interface. A member is only added when something reads it, so the interface stays the list of things that matter.
+- **Never feature-detect on `id` or `vendor`.** `vendor` is load-bearing for `distinct_vendors` and for nothing else.
+
+**The rule was already broken once, and fixing it is part of the answer.** A search for feature detection found one in the daemon: Step 49's memory provenance — the block that tells a run which project, Station and run a `memory_write` belongs to — was gated on `harness.id === "claude-code" || harness.id === "codex"`. A third-party harness that registered the MCP connector perfectly could never be told whose run it was, and nothing in the interface said why. Nothing tested that block, which is how it survived. It is now `connectsMcp?: boolean` on `Harness`, declared by `claude-code` and `codex`, and two tests pin it from both sides using a harness whose vendor is neither. (The Desk's first-run check of `"mock"` is about the demo harness specifically, not a capability, and stays.)
+
+Plan mode and session resume, the plan's other two examples, have **no** member yet, deliberately: nothing in the daemon branches on them. Whichever step first needs one adds it, the way `confinement` arrived.
+
+#### What the work settled
+
+- **`command` is an argv array, never a string, and no shell is involved.** The same `cross-spawn` path as the harness CLIs, so `npx` works as the `.cmd` shim it is on Windows and nothing from the run can be reinterpreted as shell syntax. A string `command` is a config error rather than something split on spaces; anyone who wants a pipeline writes `["sh", "-c", "…"]` and owns its quoting.
+- **A hook is trusted and not leashed.** The leash constrains an agent; a formatter the operator put in their own config is not one, any more than a git hook is. Stated in the reference rather than left to be noticed.
+- **`on_failure` defaults to `"fail"`.** A formatter that exited non-zero, timed out, or never started must not look like one that ran — the same rule that makes an unconfigured gate stop a run. The error names the exit code and the last lines of stderr; a command that is not on PATH says "could not start" and names it. A hook cue naming no `[hook.*]` table stops the run at the cue, and the loader warns first.
+- **The hook is handed the run's *own* change, not the workspace's.** Step 60's snapshot pair, computed at the cue. A hook that reformats "what the run touched" therefore cannot reach the operator's uncommitted work by reading its input.
+- **What a hook writes is part of the run.** It lands between the run's snapshots, so it is in the run's diff, reviewed by a later gate, and undone by a rewind. A run whose only writer is a hook — a formatter after a read-only worker — now counts as writing, where before the worker-only guard would have dropped its diff.
+- **Hook cues are third-class cues, and the type system found the consumers.** `stations.ts` and the executor's plan both read "not a gate" as "a Station"; adding `HookRefSchema` to the union made both fail to typecheck. `isStationCue` now says what they meant. `GET /stations` lists a cuesheet's `hooks`, and the CLI and the Desk palette show them beside its gates.
+
+#### What this step deliberately did not build
+
+- **A hook's report on a run the hook failed.** A failure is *thrown* to the queue, which has nowhere to put a summary, so `result.hooks` exists only for runs that finished; a failed one carries the hook, exit code and stderr in `error`. Gates have the same limitation today. Both would move with a change to how the queue records a failure's partial summary — not something to change for one kind of cue.
+- **Hooks keyed to events** ("after every engineer", "on hold") rather than placed as cues. The done-when is met by position, and an event-keyed hook is a second scheduling model beside the cuesheet's one. Worth it only when someone has a cuesheet where placing the cue by hand is the problem.
+
+### Step 62 — What your context already costs ✅
 
 A read-only audit, in the Desk and in the CLI: how large every always-loaded file is, in estimated tokens, multiplied by the Stations that load it and the runs that load them.
 
@@ -1721,15 +2437,374 @@ This is the smallest step in the phase and probably the most useful one. A 40k-t
 
 **Done when:** the Desk can answer "what am I paying for context, per run, across this project's Stations" with a number, and a projection that grows by 10k tokens shows up as a cost change rather than a bigger file.
 
+The merged Step 62 implementations provide two complementary views. The **Context** section and `cuesheet context` use `GET /projects/:id/context` for the whole crew's current inputs, inline Commons and observed ledger-based prices. The **Context cost** modal and `cuesheet context --runs N` use `GET /projects/:id/context-audit` for workspace-based file sizes and repeated cuesheet/default-run estimates. The latter figures count declared files only and do not assign dollar prices. Both views remain read-only; neither reconstructs past file sizes.
+
+- [x] **The Desk answers per-run context cost with a number.** The project view's Context cost button and command palette open a report of current declared files, each consuming Station, and each cuesheet's estimated inputs per run. A runs multiplier estimates repeated runs. The CLI's `cuesheet context --runs N [--project ID]` consumes the same `GET /projects/:id/context-audit` response.
+- [x] **A projection growing by 10k estimated tokens changes the cost.** `context-audit.test.ts` adds 40,000 UTF-8 bytes inside the generated block: its subtotal grows by 10,000 tokens, a cuesheet invoking that Station twice grows by 20,000 per run, and three runs grow by 60,000. Repeating the audit without edits gives the same report.
+
+#### What the work settled
+
+**Current input volume, not a reconstructed bill.** Four UTF-8 bytes per token is
+Step 58's existing estimate. Every display labels it as estimated; the report
+explains that caching and subscription/model pricing determine the actual bill.
+`runs` multiplies today's files, not historical sizes. Default-run cost counts the
+first Station, as the executor does; every-Station-once cost is a separately
+labelled total. Cuesheets count repeated Station cues and omit Gate/hook cues.
+Skipped reviews, early termination and cap fallback can change actual loads.
+
+**Keep context declarations attached to their harness.** The projector's flattened
+target list cannot answer who reads each file. `harnessRuntime` now supplies a
+per-harness lookup without adding a new Harness capability or detecting vendors.
+Project context is read at the Station's resolved workspace, matching the executor's
+current path semantics; the relative-workspace defect recorded in Step 59 remains
+open. User files resolve under the injected home. This audit covers declared files,
+not ancestor/nested instructions, vendor system prompts, inline Commons, task briefs,
+diffs or tool results. The projection subtotal is part of each file's total.
+
+**Missing and unknown stay distinct.** Missing files are zero. Unreadable files,
+unknown harness declarations, missing workspaces and escaping declarations make
+totals partial/unknown rather than authoritative zeroes. A harness declaring an
+empty file list has no file context to charge. Files shared by two Stations are
+read once but counted for both consumers; duplicate declarations do not double-charge.
+
+**The audit is read-only and fetched on demand.** It never regenerates projections,
+starts a model or writes reports into generated context, preserving byte stability.
+The panel has a refresh control and the usual Escape/focus trap. Step 58's deferred
+Desk displays also landed: prompt token estimates in the palette and omitted files
+beside Gate results, including a passed Gate whose review did not cover them.
+
+**Verification:** daemon tests exercise the real HTTP route and `/api` alias,
+per-harness and user scope, repeated cues, projection growth, UTF-8, unknown and
+unreadable inputs, invalid multipliers and unchanged file bytes. A CLI integration
+test checks its report against a real isolated daemon. Browser verification used
+an isolated temporary profile and confirmed per-run/Station/file tables and the
+three-run multiplier, refresh after another 10k-token projection growth, Escape,
+and the palette's prompt estimate. Build, typecheck, lint, format-check and the
+full suite passed locally on macOS: 79 files, 1,212 tests passed and 9 skipped.
+The full run also found Step 61's reference-config test still expecting four
+cues after the hook made five; its assertions now cover all three cue kinds in
+order. Test startup consumes only context declarations, avoiding real connector
+registration. At that checkpoint Windows execution and Step 59's live saving
+measurement were unclaimed; the 2026-10-05 comparison above closes the latter.
+
+#### Priced summary verification from the incoming branch
+
+- [x] **The Desk can answer "what am I paying for context, per run, across this project's Stations" with a number.** The project view has a **Context** section under the Stations. Its first line is the per-run total across the crew, in estimated tokens, and its second line is the price or the reason there is none. The same audit is `GET /projects/:id/context` and `cuesheet context`. The section was rendered in headless Chromium against a real `cuesheetd` and Vite. The project had three Stations (`claude-code`, `codex`, `ollama`) and a hand-written 40 KB `CLAUDE.md`, and the panel and the CLI agreed on 9,932 tokens. That project had never run, so the screen showed the "no price yet" sentence and not a dollar figure. The dollar line is covered by `ui/context.test.ts` and has not been seen rendered.
+- [x] **A projection that grows by 10k tokens shows up as a cost change rather than a bigger file.** `daemon/context.test.ts` boots a daemon with a harness that bills a known $3 per million input tokens and runs it once, so the ledger has a rate. It then writes a 40,000-byte fact through `POST /commons`, and the real projector grows `MOCK.md` with it. The priced Station's per-run figure rises by the fact's tokens (≥10,000) and its `usdPerRun` by exactly those tokens at the observed rate. The growth is attributed to Cuesheet's generated block, not the operator's text, and the file-less Station is shown paying for the same fact in its brief. Proven with a mock vendor. No real vendor's price has been read back through the audit yet.
+
+#### Where the price comes from, and why not a table
+
+The audit prices tokens at **what this project has actually paid per input token, by vendor**: `usd / tokensIn` from the ledger's `byVendor` rows. A price table was the obvious alternative and was turned down for three reasons. It would go stale the week a vendor changed a price. It would need a model-to-price mapping that no harness reports. And it would price context at the fresh-token rate, when a warm cache serves most always-loaded context at a fraction of that. The observed rate already includes this project's cache mix, which is the right weighting for this purpose.
+
+The rate has two known biases, and the reference documents both instead of correcting them. It **overstates**, because a run's dollars pay for output tokens too. It is **blind** for a vendor that reports no dollars, which today is Codex. That Station is named in `unpriced` and left out of the dollar total. Pricing it at zero would claim it is free, and that is the misreading this step exists to stop.
+
+#### What a Station loads is the harness's declaration, and the one exception
+
+Each file comes from `Harness.contextFiles`, the same declaration the projector writes through, read where the projector writes it. The daemon now gets `harnessContext` from `harnessRuntime()`, a per-harness view of that list plus the vendor, because the audit needs to know *which* Station loads a file before it can multiply. The flat `contextFiles` list the projector consumes cannot say that.
+
+The exception is a harness with no context file. `commonsPrefix` in `harness-executor.ts` assembles the Commons into that harness's brief instead, so `ollama` pays for every fact in every brief. The audit reports that prefix as its own `brief:commons` source and builds it byte for byte the way the executor does. Leaving it out would make the one Station that cannot cache look like the cheapest. The coupling is commented on both sides of the seam: if `commonsPrefix` changes its rule, the audit undercounts.
+
+A Station on a harness this build does not know is reported `known: false`, not as zero. A vendor CLI may also read files nobody declared, such as ancestor `CLAUDE.md`s and local overrides. The audit does not guess at those, and the reference says so.
+
+#### Two decisions about what the number means
+
+- **"Per run" is the whole crew.** A cuesheet that seats two of five Stations pays less than this figure. The audit answers what grows when a file grows, which is every Station that loads it. The separate detailed audit provides per-cuesheet and default-first-Station figures; this priced summary still describes the whole crew.
+- **History is "at today's size", and says so.** Nothing has ever recorded how large a context file was when a run started, so the audit cannot say what past runs paid. It shows the ledger's runs multiplied by today's size, which is what they *would* have paid. That is enough to make a habit visible, and the label prevents it being read as a bill.
+
+#### Running the app found two things the five commands did not
+
+- An empty Commons brief read **"missing"** in the CLI, and "not written yet" was one edit away in the Desk. A brief is not a file, and an empty one is not missing. Both now say it is empty.
+- A 12-token generated block in a 9,916-token hand-written file rendered as **"0% generated by Cuesheet"**, which reads as "there is no block". It now says "under 1%", with a test.
+
+#### A finding this step did not act on
+
+The walk's `AGENTS.md` and `CLAUDE.md` each picked up an **empty** `cuesheet:begin`/`end` block at boot, with no facts and no map. `updateTarget` skips only a file that does not exist. An existing hand-written file with no facts still gets an empty block appended. That is 45 bytes, and a dirty tracked file on first boot. It is projector behaviour from Step 47, not this step's, and changing when the block appears belongs in its own change. The audit shows it as a sliver of generated bytes, which is how it was noticed.
+
+#### Also fixed here, because `beta` was red without it
+
+`core/config.test.ts`'s "keeps cues and gate references in one ordered list" failed on clean `HEAD`. Step 61 added `{ hook = "format" }` to the documented reference cuesheet and did not update the test that parses it. The expectation now includes the hook. It is a test-only change.
+
+Neither implementation adds a historical size trend or a warning threshold. Step 59's live saving measurement was open at this checkpoint and is now recorded above.
+
+**Merged-source verification (2026-10-05):** both context reports and their clients are preserved with separate wire types. The CLI defaults to the priced summary; `--runs N` selects the detailed cuesheet/run-count report. Build, typecheck, lint, format-check and tests passed locally on macOS: 82 files, 1,232 tests passed and 9 skipped.
+
+**Windows verification (2026-10-05):** all five checks also passed during Step 59's
+live measurement closure: 82 files, 1,231 tests passed and 10 skipped. This checks
+the merged source on Windows; it does not add a Windows UI walkthrough.
+
 ### The rule that makes all of this work, written down before it is broken
 
 **A projection, a repo map and an assembled brief must be byte-stable across runs when nothing has changed.** Prompt caching is prefix-based: one reordered line near the top invalidates everything after it, and a cache miss on a 30k-token context costs an order of magnitude more than a hit. So no timestamps, no run ids, no usage figures, and no map ordering that depends on `readdir` order or mtime in any generated context. Step 47 already requires "re-running the projection twice produces no diff" for a different reason — that clause is load-bearing twice, and this is the second reason.
 
 ### Open questions to settle in the work, not now
 
-- **Whether the repo map belongs in the context file at all**, or behind the MCP recall server of Step 49. Files are free and always loaded; a map is the single largest thing anyone would put in one. The answer probably differs by repo size, which means it is a setting, which means picking a default.
+- ~~**Whether the repo map belongs in the context file at all**~~ — a setting, as predicted, and the default is `off`: Step 59 found the context files are usually tracked, so an always-on map is churn in every reviewed diff. The MCP placement is not built.
 - **What "maximize tokens" means when the user has a plan, not a bill.** Under a subscription the scarce thing is the 5-hour window, not dollars, and the cheapest run is not the one that finishes soonest. Phase 10's strip and this phase's ledger may want to optimize different quantities.
-- **Whether elision can be honest.** A brief that drops files to fit is a brief that reviewed less than it appears to have reviewed, and a Gate verdict over an elided diff should probably say so on the record.
+- ~~**Whether elision can be honest.**~~ Answered in Step 58: the reviewer is told by name what it did not see, and `GateReport.elided` puts it on the record.
+
+---
+
+# Phase 15 · Pocket *(retired from v1 on 2026-12-02; kept as history)*
+
+### Step 63 — Phone pairing and mobile standby *(source implemented; device acceptance open)*
+
+The next numbered work after Steps 1–62, selected by the maintainer on
+2026-10-05. Pocket gives the operator a small phone view of current permissions
+and Gate Holds across all projects, with GO/NO against the same standby
+registry used by the Desk. Setup, device management and pairing must remain
+HTTP actions so either the browser or Electron Desk can drive them.
+
+**Done when:** an operator on a physical phone connected to their tailnet scans
+a Desk QR, reads a real queued run's standby, answers GO/NO, and observes the
+correct queue result; an unpaired, expired or revoked device cannot read or act,
+and enabling remote access never exposes the unrestricted Desk API.
+
+- [x] **Pairing and lifecycle over actual HTTP.** `pocket-store.test.ts` and
+  `pocket.test.ts`: 256-bit one-time invitations expire after two minutes;
+  concurrent exchanges mint one device; 24-hour sessions store only hashes;
+  expiry, individual revocation, disabling, cancellation and daemon restart are
+  exercised. Corrupt/newer Pocket state stays untouched and does not stop the Desk.
+- [x] **One phone answers queues across projects.** `pocket.test.ts` starts two
+  projects' real queues, reads their labeled/redacted questions and answers
+  one GO and one NO. Duplicate/stale and malformed answers refuse. Project
+  attribution travels with each standby from its queue, independent of run ID.
+- [x] **The remote boundary is exercised.** The phone listener has no Desk,
+  configuration, MCP, diagnostics, run-history or file-browsing routes. Device
+  authentication, Origin checks, query-token rejection, rate bounds and the
+  non-loopback Desk-bind refusal are tested. Invalid credentials cannot rate
+  limit an already paired device.
+- [x] **The built UI was driven.** macOS browser at 390 × 844: pair, read two
+  fixture questions, GO, NO, generate QR, revoke in the Desk and reload the phone
+  to observe refusal. No horizontal overflow. A disposable profile and loopback
+  proxy simulated the HTTPS terminator; the screenshot is in [the guide](https://github.com/npyrz/Cuesheet/blob/894c1c8/docs/pocket.md).
+- [ ] **Actual Tailscale HTTPS and physical phone.** Tailscale is not installed
+  on this host. The operator setup command follows its current official Serve
+  documentation; neither a real tailnet nor a physical-phone alert has been observed.
+- [ ] **Windows UI/device acceptance.** All five checks and unsigned packaging
+  passed on Windows in Release run 37505975254 for `d92b689` on 2026-10-06.
+  Actual Windows Pocket UI, tailnet and phone operation remain unobserved.
+
+#### A second listener is an access boundary, not a second daemon
+
+The old `startDaemon({ host })` allowed a caller to expose every unauthenticated
+route. It now refuses non-loopback hosts. Pocket is another loopback HTTP
+listener **inside the same daemon**, normally port 7374, created only when the
+operator enables it. It serves the same built UI plus four restricted phone
+routes. Tailscale Serve owns TLS and tailnet routing; the setup points it at
+7374, never 7373. Cuesheet neither installs Tailscale nor modifies its account
+or network configuration. Local pairing/settings/device-management routes
+exist only on the Desk listener. The network surface remains unaudited; these
+checks are implementation evidence, not an independent security review.
+
+#### The two secrets have different lifetimes
+
+A QR carries an invitation in the URL fragment, so it never enters HTTP access
+logs; the UI removes it before React starts. Invitations are memory-only,
+two-minute and single-use. Phone sessions are 24-hour bearer credentials in
+browser session storage, sent in headers, with hashes/expiry in versioned
+`~/.cuesheet/pocket.json`. The local Desk can revoke one device or disable
+Pocket and revoke all. Changing the configured HTTPS origin also revokes all
+credentials and invitations. Closing an HTTP listener waits for active
+requests, so disable releases the serialized mutation queue before awaiting
+close; holding it would deadlock an in-flight pairing request.
+
+#### Small summaries and honest delivery
+
+The phone carries project/Station labels, the question, kind, run ID and time.
+It does not fetch prompts, logs, patches or the Commons. A bounded redactor
+removes recognized credential formats from questions and labels; unknown
+secrets and sensitive prose are still an operator concern. The broader
+pre-vendor redaction pack stays open. GO on a Hold is labeled **override**.
+Questions refresh every three seconds and on foreground return; answers are
+never queued offline. Optional vibration/browser notifications use generic
+text and require an active page. Guaranteed background push/lock-screen buzz
+needs its own delivery design and is explicitly unbuilt. The browser walk
+found an empty-state sentence implying a declined run would continue; it now
+says only that new questions will appear.
+
+The setup and wire contracts are in [docs/pocket.md](https://github.com/npyrz/Cuesheet/blob/894c1c8/docs/pocket.md). No
+Tailscale configuration was changed, no user device was paired, and this is
+not a published-release claim.
+
+**Local verification (2026-10-05):** build, typecheck, lint, format-check and
+tests passed in CI's order on macOS: 85 test files, 1,257 tests passed and 9
+skipped. The new suites include a disable-versus-pairing race and unauthenticated
+answer refusal. The disposable preview daemon, its home and browser tabs were
+removed after the walkthrough. This was a local-only checkpoint. The source
+subsequently committed as `d92b689` and passed both release runners on
+2026-10-06; physical-device acceptance remains open.
+
+---
+
+# Phase 16 · Close release gaps
+
+This phase reopens release acceptance without renumbering completed implementation. **Do these before new feature work.** All checkboxes start open; this audit implements none of these fixes.
+
+### Step 64 — Workspace semantics and clean first boot *(implemented in source; macOS run awaits CI)*
+
+- [x] Define and document relative Station paths for repo-local and registry-stored configs. A recommended rule is relative to the registered project root; standalone config loading must carry an explicit base. Preserve absolute and `~` paths and intentional external workspaces.
+  *The recommended rule, taken: relative means the registered project root, in both locations.* `loadConfigFrom(candidates, base, env)` now requires its base, and `resolveStationWorkspaces` applies it; the pre-project `loadConfig(cwd)` passes its own `cwd`, which is what the alpha did implicitly. Documented in the README's Configuration section and `docs/REFERENCE.md`.
+- [x] Resolve consistently for execution, snapshots, Gates, hooks, rewind, maps and both context reports, on load and reload. Prove two projects using `workspace = "."` write only their own disposable roots regardless of daemon cwd; inject Windows path semantics and exercise actual host filesystem operations separately.
+  Evidence: `workspace-root.test.ts` `chdir`s the process into a disposable directory, runs the real mock harness in one repo-local and one registry-stored project, and asserts each file landed in its own root and nowhere else. With resolution switched off it fails, which is how this test was checked. Windows semantics are injected in `config.test.ts`. Rewind of a record from before this step resolves its stored relative path against the project root.
+- [x] Skip adding an empty generated block to an existing hand-written context file when no facts/map apply and no block exists. Still clear/update an existing Cuesheet block after removing its last fact/map.
+  Evidence: two cases in `projections.test.ts`, including a CRLF file with no trailing newline that stays byte-identical.
+
+**Done when:** the README example works in both project config locations on both OSes, no run reaches the daemon checkout accidentally, and first boot without generated content leaves tracked instruction files byte-identical.
+**Not yet proven:** "both OSes". All five checks passed locally on Windows on 2026-10-15; the macOS half is the CI run of this commit, which has not happened yet. Tick the step once it is green.
+
+#### Resolve once, at load, and leave what the operator wrote alone
+
+The tempting fix was a helper called by each consumer. There are at least eight consumers: the facade, the leash, snapshots, Gate diffs, hooks, rewind, the context audit and run start. The audit's defect was precisely that each one resolved independently and all of them picked `process.cwd()`. So the loader resolves once, and every consumer receives an absolute path. Two choices nearly went the other way:
+
+- **The config's own directory as the base.** It coincides with the project root for `<root>/cuesheet.toml`, and it is wrong for the private fallback, which lives in Cuesheet's state directory. The README's "use Cuesheet without leaving a file in the repo" promise would have pointed agents at `~/.cuesheet/projects/<id>`.
+- **Normalizing every path.** The first draft also resolved absolute paths, which turned `/tmp/ws` into `C:	mp\ws` on Windows and rewrote separators. Ten tests failed, nine of them published-profile replays, because `manifest.json` records the `/stations` answer verbatim. Absolute and `~` values are now left byte-for-byte as written. Only relative values change, and only in memory: `cuesheet.toml` is appended to and never re-serialized, so a committed `"."` stays `"."`.
+
+Adding a Station is validated against the same base, so a relative path that would resolve elsewhere is refused. Before this step it was checked against the daemon's directory, which accepted a `"."` that then ran somewhere else.
+
+### Step 65 — Catch up and maintain published profiles
+
+At the audit checkpoint these ten published tags lack profiles:
+
+```text
+build-36875660969-68c1290
+build-36881668336-1bf0eb4
+build-36883491094-54936cb
+build-36958604459-2b8972e
+build-36962233947-4a787b1
+build-36964123415-226aac1
+build-37092348732-db39648
+build-37354580671-04ff3d0
+build-37403696094-aa30884
+build-37505975254-d92b689
+```
+
+- [ ] Build each exact tag in an isolated worktree and capture with `scripts/capture-profile.mjs`; never hand-edit the output or manifest. Keep SQLite/WAL recovery and schema-2 rewind artifacts covered.
+- [ ] Replay all captures on macOS and Windows; prove projects/config, full events, costs, patches, Commons, pending memory and restart behavior survive.
+- [ ] Add an explicit release-inventory check outside offline unit tests. A new publication must create a profile-capture follow-up; refresh the inventory before every candidate, including automatic `build-*` releases. Account for the new milestone’s own capture after publication.
+
+**Done when:** every publication preceding the candidate has a genuine captured profile and passing replay, and a newly published tag cannot silently disappear from the acceptance inventory.
+
+### Step 66 — Dependency advisory triage
+
+- [ ] Record installed versions, dependency chains and reachability for full-tree and runtime-only audit findings; distinguish packaging tooling from shipped execution paths.
+- [ ] Update affected dependencies where appropriate; document evidence for any non-applicable advisory. The SDK advisory’s server exclusion is a disposition, not a reason to ignore other packages.
+- [ ] Run all five checks plus macOS/Windows packaging after changes. Review electron-builder recommendations for compatibility instead of using `npm audit fix --force`.
+
+**Done when:** no applicable high/critical finding is unresolved, all remaining findings have a recorded disposition, and both packaged builds pass.
+
+### Step 67 — Candidate acceptance and named beta
+
+- [ ] Drive the full Desk by keyboard on macOS and Windows: composer, project switch, run selection, modal Tab/Shift+Tab containment, Escape and focus restoration. Confirm the Windows shortcut hint, 16px tray decision and enabled-system notification toast; retain evidence rather than inferring UI behavior from unit tests.
+- [ ] Have a person unfamiliar with the project complete the first run from the written guide; record failures and remedies. Preserve Step 43’s missing original record as a historical limitation; retain a new actual gate record for future replay instead of silently replacing that criterion.
+- [ ] On the exact candidate, run all five checks on both OSes, test the documented Node 22 source path, source updating from published tags, interrupted-run recovery and profile replay. Refresh the release/advisory inventories after any code/dependency change.
+- [ ] Prepare consistent `1.0.0` workspace/lockfile versions (replacing `0.5.0-beta`; see the v1 scope decision), dated changelog, truthful README/release documentation (no Pocket) and reviewed release notes. Verify the named-tag procedure; current push automation only makes development builds.
+- [ ] Publish the named beta only after the preceding criteria pass and the maintainer authorizes publication; verify attached assets/source update selection and capture its profile afterward. Advance the next development version deliberately.
+
+**Done when:** an identifiable beta candidate satisfies the above criteria and `v1.0.0` is actually published (the intermediate `v0.5.0-beta` stop is dropped). Until publication, call it a candidate. Signing remains optional.
+
+---
+
+# Phase 17 · Finish the 1.0 bar
+
+Step 63 (Pocket) and Step 70 (Linux) are out of v1. The acceptance below elaborates existing exit criteria; it does not replace them.
+
+### Step 68 — Security review and leash fuzzing
+
+- [ ] Independently review Desk HTTP/WebSocket/MCP, terminal, embedded-browser and per-turn full-access boundaries, origins/hosts, pairing/revocation, file/path handling, subprocess permissions and diagnostics redaction; resolve findings and publish the actual reviewed scope.
+- [ ] Fuzz injected platform path semantics and exercise real symlink/junction escapes, drive/UNC paths and malformed requests. Separately settle the pre-vendor redaction policy and its limits; Pocket is retired, so no summary redaction exists to lean on.
+
+**Done when:** the independent review and reproducible fuzz corpus are recorded, required fixes pass both platforms, and security docs accurately describe the remaining boundaries.
+
+### Step 69 — Documented backup and verified restore
+
+- [ ] Specify a stopped-daemon whole-profile backup initially: registry, configs, SQLite/files history, Commons Git state/inbox and migration state; exclude vendor credentials and no Pocket device state remains to revoke.
+- [ ] Restore into a disposable profile on each OS and compare records, events, diffs, memory and project relocation. Refuse incompatible newer state safely. If adding live backup, use a consistent SQLite snapshot mechanism; [SQLite’s backup API](https://www.sqlite.org/backup.html) provides one rather than independently copying active WAL files.
+
+**Done when:** an operator can follow a published backup/restore guide and the restore drill preserves the checked data. This closes the existing 1.0 requirement without claiming an unbuilt live-backup API.
+
+### Step 70 — Linux distribution and acceptance *(post-v1; not a v1 criterion)*
+
+- [ ] Choose supported Linux versions/architectures, add CI and installer targets, and exercise native harness spawn/stop, SQLite, desktop launch/tray, source updates and Pocket on that target.
+
+**Done when:** a Linux source build and packaged app meet documented acceptance on an actual supported system, with artifacts and limits published.
+
+### Step 71 — Independent harness proof and 1.0 candidate
+
+- [ ] Have an external author implement a harness from `docs/harnesses.md`, run structural/behavioral contracts and drive it through a real isolated daemon without vendor-specific daemon branches.
+- [ ] Reconcile the full README/reference against observed behavior, complete Step 63 and Steps 68–70, rerun release checks/profile inventory, and prepare a separately reviewed `1.0.0` candidate.
+
+**Done when:** external harness acceptance and every 1.0 exit criterion have evidence. Caller/On-Call, plan mode and optional signing retain their explicit deferred status.
+
+---
+
+# Phase 18 · Researched workflow extensions *(proposed)*
+
+Research checked on **2026-10-06** using primary documentation. These are Cuesheet proposals inferred from those mechanisms; no framework adoption is implied. Close Phase 16 first. Smaller additions can be selected before 1.0 hardening is complete, but cannot substitute for it. Preserve the daemon API as the product and add typed Harness members only when a consumer needs them.
+
+| Suggested order | Step | Benefit | Size / dependency |
+|---|---|---|---|
+| 1 | 72 · Desk rewind and durable action history | Makes existing recovery discoverable and shows what was undone | Small–medium; existing rewind API |
+| 2 | 73 · Run budgets | Bounds unattended cost/time and explains budget stops | Medium; reliable cost telemetry, cancellation, typed vendor support |
+| 3 | 74 · Isolated workspaces | Keeps user edits and separate projects/runs out of each other’s reviews | Large; workspace fix first, Git lifecycle and shared-workspace scheduling |
+| 4 | 75 · Session continuation and recovery | Continues useful work without rebuilding all conversation context | Large; captured vendor session streams, migrations, cue checkpoints |
+| 5 | 76 · Commons freshness and selective loading | Keeps stale guidance out of briefs while retaining its provenance | Medium; versioned metadata, approval and projection/recall policy |
+| 6 | 77 · Pocket background notifications | Reaches an operator when the page is suspended | Medium–large; physical phone acceptance, push endpoint/session lifecycle |
+
+### Step 72 — Desk rewind and durable action history
+
+Step 60 already supplies safe whole-run rewind; this proposal supplies its missing Desk workflow. [Claude’s checkpointing guide](https://code.claude.com/docs/en/checkpointing) documents code/conversation recovery and its limits, including shell edits; Cuesheet’s snapshot-based whole-run behavior must keep its own distinct contract.
+
+- [ ] Show rewind availability and dry-run conflicts in the run surface, then explicit confirmation; use the same HTTP route as the CLI.
+- [ ] Persist a separate operator-action record identifying the run, time and outcome. Keep finished harness event logs immutable; show already-rewound state consistently across API, CLI and Desk.
+
+**Done when:** a user previews and undoes a completed/failed run from the Desk, other edits remain intact, conflicts change no files, and restart preserves the action’s outcome. Per-file/hunk rewind remains a separate proposal.
+
+### Step 73 — Per-run cost and elapsed-time budgets
+
+Current Limits protect measured plan windows and brief size, not run spend. [Anthropic’s cost guide](https://code.claude.com/docs/en/agent-sdk/cost-tracking) documents cost totals, `maxBudgetUsd` and accounting resets. This establishes a useful vendor mechanism; it does not establish that Cuesheet’s installed CLI supports the same option.
+
+- [ ] Add opt-in elapsed-time/token/dollar budgets with explicit semantics; persist budget reasons and observed totals. Prevent starting later cues after exhaustion and cancel an active harness where supported.
+- [ ] Add a typed vendor-budget capability only after help output and captured streams prove it. Label daemon-side sampled limits as approximate; unknown dollars cannot support a guaranteed dollar ceiling, and cancellation may still incur an in-flight request.
+
+**Done when:** measured-budget tests stop/refuse at the documented boundary, no later cue runs, unknown-price vendors get an honest unsupported answer, and existing limits/fallback roles still hold.
+
+### Step 74 — Isolated run worktrees and safe integration
+
+[Git worktrees](https://git-scm.com/docs/git-worktree) allow multiple working trees with separate HEAD/index while sharing repository objects. That is a mechanism for isolation; it does not make merge conflicts or arbitrary subprocess effects disappear.
+
+- [ ] Offer opt-in daemon-owned worktrees for writing runs; persist base revision, branch/worktree identity and run-owned diff. Explicitly decide what happens to pre-existing dirty files rather than copying them silently.
+- [ ] Review the run diff, preview integration into the operator’s branch, preserve conflicts for inspection and clean up only recoverable state. Serialize integration; separately enforce workspace locks if two projects intentionally share a root.
+
+**Done when:** two disposable writing runs cannot modify each other’s trees, Gates see the correct run’s diff, integration/refusal is reviewable, and crash/restart/cleanup preserve recoverable work on both OSes. Parallel execution is a later scheduling choice, not implied by creating worktrees.
+
+### Step 75 — Session continuation and durable cue checkpoints
+
+[LangGraph’s persistence documentation](https://docs.langchain.com/oss/javascript/langgraph/persistence) separates execution checkpoints from cross-thread memory. The useful Cuesheet inference is to preserve resumable execution state separately from Commons facts.
+
+- [ ] Capture and persist vendor session IDs and a typed continuation capability from actual CLI streams; offer linked follow-up runs on supported harnesses.
+- [ ] Persist completed cue boundaries and side-effect identifiers; never automatically replay a commit/push/notification hook after a crash. Define interruption recovery for one supported harness before generalizing.
+
+**Done when:** a recorded supported session continues with linked history; a crash at a tested boundary does not duplicate completed side effects; unsupported vendors fail explicitly. `held` remains terminal: a continuation creates a new linked run and does not rewrite past Gate decisions.
+
+### Step 76 — Commons freshness and selective loading
+
+[LangGraph’s memory guide](https://docs.langchain.com/oss/javascript/langgraph/add-memory) shows namespaced long-term retrieval by query and limit. Cuesheet already has recall and scopes; the proposed addition is lifecycle control and a deliberate always-loaded versus recall-only policy while keeping Markdown/Git ownership.
+
+- [ ] Add backward-compatible freshness/supersession and projection-priority metadata, reviewed through the inbox. Warn when referenced guidance is stale; retain old facts and provenance in Git rather than deleting them silently.
+- [ ] Support deterministic bounded projection selection with a preview explaining what is included/omitted. Keep recall able to expose superseded facts with their status rather than presenting them as current advice.
+
+**Done when:** old profiles still open, superseded guidance no longer projects as active, operators can inspect/restore it, and projection/recall/context-audit tests agree on the selected facts and their estimated cost.
+
+### Step 77 — Pocket background Web Push
+
+[MDN’s Push API guide](https://developer.mozilla.org/en-US/docs/Web/API/Push_API) describes service-worker delivery and subscriptions. [WebKit documents Home Screen Web Push on iOS/iPadOS 16.4+](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/), requiring user interaction to request permission. A three-second foreground poll cannot provide this delivery.
+
+- [ ] Choose and document a push sender/network model, manifests/service worker, opt-in subscriptions and expiry/revocation. Keep subscription endpoints secret and notification payloads generic; document contact with platform push services.
+- [ ] Open the authenticated phone view from a notification and refetch the current standby. Never queue GO/NO offline or trust a stale notification as authorization.
+
+**Done when:** a locked/backgrounded physical iPhone Home Screen app and an Android browser receive tested notifications, revoked devices receive no new sends, stale decisions refuse, and offline/OS delivery limits are stated without promising guaranteed delivery.
+
+Caller/On-Call and plan mode remain existing deferred ideas. They should be shaped after the above choices settle budgets, safe continuation and notification delivery, rather than re-added as newly discovered features.
 
 ---
 
@@ -1746,8 +2821,8 @@ Most of this table has now been claimed by Phases 8–13, which is what the seam
 | ~~Commons, MCP recall~~ | 🔵 beta | `contextFiles` already on the interface | Phase 12 |
 | **Projects** | 🔵 beta | **No seam — this is the one nothing was cut for.** `cwd`, `loadConfig` and the store root each assume exactly one, which is why it is a phase and not a step | Phase 8 |
 | ~~Cache-aware accounting~~ | ⚪ post-1.0 | **No seam — `Cost` was three fields and none of them was a cache.** Additive to widen, but a `core` type change rather than a harness one, which is why it could not simply arrive with a new harness | Step 57, done inside Step 39 |
-| Hooks, rewind, plan mode | ⚪ post-1.0 | Cues, for the first two — a hook is a cue kind exactly as a gate was. **Not for the third:** `Harness` has no way to say what a runtime supports | Steps 60–61 |
-| Phone pairing, tailnet | 🟢 1.0 | The HTTP API is transport-agnostic (Step 12) | still deferred |
+| ~~Hooks, rewind~~, plan mode | ⚪ post-1.0 | Cues, for hooks — a hook is a cue kind exactly as a gate was; the run store, for rewind. **Plan mode** waits for its own typed `Harness` member, the rule Step 61 wrote down — the interface turned out to have grown capability members one question at a time all along | Steps 60–61; plan mode still deferred |
+| Phone pairing, tailnet | 🟢 1.0 | The HTTP API is transport-agnostic (Step 12); a restricted listener keeps the full Desk API local | Step 63 source implemented; actual tailnet/phone acceptance and background push remain open |
 | Linux builds | 🟢 1.0 | `electron-builder` target, not an architecture change | still deferred |
 | Caller, On-Call | ⚪ post-1.0 | Both are cuesheets + a trigger over the existing queue | still deferred |
 
@@ -1774,10 +2849,47 @@ Ticked means *exercised on a Windows machine*, not *handled in code*. The three 
 - [x] `MAX_PATH` 260-char limit — 148 chars deepest, against a 260 limit, with long paths *disabled*
 - [ ] Tray icon format differs (`Template.png` vs `.ico`) — the `.ico` is generated, packaged, and loads (close-to-tray proves a tray exists). The glyph **has** now been looked at, by decoding the file and rendering it at 8× (see Step 24): it is sound from 24px up and muddy at 16, where the fader tracks collapse into grey. What is left is a design decision about 16px proportions, not an observation — kept unticked because the decision is unmade
 - [ ] `setAppUserModelId` for notifications — set, and now pinned by a test against `electron-builder.yml`; **no toast has been observed**, because the test machine has toasts disabled system-wide
-- [ ] `⌘` vs `Ctrl` in every UI hint — photographed reading `Ctrl1K`, re-opened by Step 44, and **the photograph turns out to have been of the bug**. Ticked here means exercised on a Windows machine rather than handled in code, so the row stays open — but Step 44 found the defect by reading the hint rather than by seeing it, which is the argument for re-opening a row made concrete. `modifierKey()` returned `⌘` or `Ctrl` correctly, and every call site built `{modifierKey()}K` out of it: `⌘K` on a Mac, which is right because macOS sets its shortcuts solid, and `CtrlK` everywhere else, which is not a shortcut anybody writes. `shortcutHint("K")` now returns the whole shortcut, `Ctrl+K`, off this machine's own `process.platform` — which the preload has exposed since Step 21 and which nothing had ever read, the hint having been inferred from a deprecated `navigator.platform` all along. What is left is the photograph: the shell will not launch in the environment Step 44 was written in, so the corrected hint has been tested on a Windows machine and not yet *seen* on one
+- [ ] `⌘` vs `Ctrl` in every UI hint — photographed reading `Ctrl1K`, re-opened by Step 44, and **the photograph turns out to have been of the bug**. Ticked here means exercised on a Windows machine rather than handled in code, so the row stays open — but Step 44 found the defect by reading the hint rather than by seeing it, which is the argument for re-opening a row made concrete. `modifierKey()` returned `⌘` or `Ctrl` correctly, and every call site built `{modifierKey()}K` out of it: `⌘K` on a Mac, which is right because macOS sets its shortcuts solid, and `CtrlK` everywhere else, which is not a shortcut anybody writes. `shortcutHint("K")` now returns the whole shortcut, `Ctrl+K`, off this machine's own `process.platform` — which the preload has exposed since Step 21 and which nothing had ever read, the hint having been inferred from a deprecated `navigator.platform` all along. What is left is the photograph: the shell will not launch in the environment Step 44 was written in, so the corrected hint has been tested on a Windows machine and not yet *seen* on one. **Step 52 found out why, which makes this an environment blocker rather than a design one:** the agent environment exports `ELECTRON_RUN_AS_NODE=1`, so `require("electron")` hands the main process a path string and `app` is undefined before any window exists. Unset it for the launch and the shell starts, embedded daemon and all — which is how Step 52 checked `node:sqlite` inside Electron. The row stays open because nobody has looked at the hint, not because nobody can
 - [x] Paths with spaces in packaged builds — installed to `C:\Users\noahp\Cuesheet Alpha Test\Cuesheet` and launched
 
 ---
+
+## Windows chat harness
+
+The Desk now opens a project-scoped chat workspace with an automatic lead model selector, bounded parallel read-only planning and scouting, one lead writer, per-agent streamed logs, per-project conversation history and shared `CUESHEET.md` notes. The daemon owns chat submission, role selection, model probes, history and memory edits. Both existing run stores retain chat turns alongside legacy runs. The Windows hardware view reads NVIDIA telemetry and passes requested GPU layers into Ollama.
+
+Verification lives in `daemon/src/chat.test.ts` for both stores and `harness/src/codex-usage.test.ts` for the captured Codex usage response. On Windows, an RTX 2060 SUPER reported zero loaded model bytes in VRAM for `qwen3:0.6b` at zero GPU layers and 1,849,583,205 bytes at eight. A standalone Codex lead accepted a local planner’s handoff and wrote a verified scratch file. Electron replayed a two-turn chat and its terminal and opened the shared notes. Claude Code was installed but signed out on this test machine. The original phase acceptance criteria remain recorded below.
+
+### Workspace redesign, project terminal and browser panel (2026-12-01)
+
+The Desk moved to one centre column (thread or git view) with optional companions: agent output or a browser on the right, a terminal drawer below, each remembered across launches (`ui/src/panes.ts`). The terminal is daemon routes under `/projects/:id/terminals` (`daemon/src/terminal.ts`), so it is available to every client, not just Electron.
+
+- **The terminal is a command runner, not a PTY**, decided against `node-pty`: a native module is a compiler at install, an Electron ABI match and an asar/esbuild survival question, on the platform where most of this project's bugs were. Each command is its own process, so stop is `killTree` and actually ends a dev server's children. PowerShell runs a temporary `.ps1` via `-File`; the first version used `-EncodedCommand`, which made PowerShell write every error as CLIXML to stderr — a test now asserts plain-text errors and UTF-8 output.
+- **The browser is a sandboxed iframe, not a `<webview>`**, so the shell keeps `sandbox: true` and the phone gets the same panel. The Desk's own origins are refused because `allow-scripts allow-same-origin` on a same-origin frame escapes the sandbox.
+- **Every terminal route checks `Host` and `Origin` itself.** The first draft trusted CORS for the HTTP routes and checked `Origin` only on the socket. Review caught that a body-less POST is a simple request with no preflight, and that DNS rebinding defeats a loopback bind; a rebinding page cannot change the `Host` it sends. Other daemon routes still share the rebinding exposure; this closes it for the route that hands out a shell.
+- **Routing speed was measured, not guessed.** On the RTX 2060 SUPER box the local `qwen2.5-coder:14b` coordinator (45% in VRAM) took 15–25 s per route; Claude haiku about 4 s and the Codex coordinator about 5 s. The coordinator order now demotes a proven-slow router; a route that no router could plan falls back to `planChat` rather than a 503 (full-access turns excepted). The same session found a file question routed to a local model that answered from the file name, which `readsWorkspace` now upgrades to an inspect.
+
+Evidence: `terminal.test.ts` runs real PowerShell on Windows (output, exit codes, `cd`, stop, foreign-origin refusal); `panes.test.ts` covers address parsing, origin refusal, terminal folding and layout; `coordinator.test.ts` covers latency ordering, timeouts and the inspect upgrade. Run live against an isolated daemon in the Vite-served Desk: an Ollama answer; Claude inspect turns routed by Ollama and by Codex; an edit from the composer (diff chip, then the agent's `/health` route verified through the terminal and browser panel); Stop mid-run; and an attachment turn ("TANGERINE-42" read back by Claude Haiku). Measured trade-off: a cloud router also rewrites a cloud lead's answer, which added about 5 s to an otherwise 4 s lead (route 5 s + lead 4 s + rewrite 5 s, against 15–25 s for the CPU-bound local route alone, which skips the rewrite).
+**Not yet proven:** the packaged Electron app with the terminal and browser (in particular which `Origin` its `file://` page sends; `file://` and `null` are both admitted), the terminal on macOS/bash, a Codex-led turn (so Codex's effort flag), the composer's drop/paste attachment path (the attachment turn went through the same routes by HTTP), and full-screen or interactive programs, which are out of scope by design.
+
+### Claude Code plan usage, update notice and v1 review (2026-12-02)
+
+- **Claude Code percentages come from its status line.** The plan's own Step 37 finding still holds: a headless `claude -p` stream carries a status, never a percentage. The documented surface that does is the JSON Claude Code passes to a `statusLine` command (`rate_limits.five_hour|seven_day|spend_limit.used_percentage`, 0–100, plus `resets_at` in epoch seconds). The schema was read from code.claude.com/docs/en/statusline, not recalled. `cuesheet statusline` relays it to `~/.cuesheet/usage/claude-code.json` (`core/claude-usage.ts`). `claude-code`'s `usage()` merges those measured windows with what runs overhear. A measured window outranks a newer overheard status, because an unreset window's percentage is a floor. The first draft let the newer reading win, which hid the bar after every Cuesheet run. The spend window is printed on the status line but not reported, because it can pass 100% and should not trigger `block_at`. Turning on the relay is the first thing that lets `block_at` act on Claude Code. The other approach, reading the CLI's OAuth token to call an undocumented usage endpoint, was rejected. It puts a credential in a second process, a token refresh could sign the CLI out, and its shape could only have been written from memory.
+- **"New PR to main" means a merged one.** `release.yml` publishes a Latest release on every push to `main`, and the source check already reports it as `available`. The Desk shows a dismissible notice by polling `GET /updates`, which answers from memory (`ui/src/updates.ts`, `UpdateBanner.tsx`). The desktop app sends one OS notification per release after its four-hourly check. An *open* PR is deliberately not announced, because source installs never follow a branch tip.
+
+**Not yet proven:** none of the five checks has been run on this change. The session that wrote it could not execute npm. No real status-line payload has been captured; the tests use the docs' example. The notice has not been rendered, and no notification has been observed.
+
+#### Remaining before a v1 release (review of 2026-12-02)
+
+These are findings, not ticks. Open steps above keep their own criteria.
+
+1. **v1 scope — decided 2026-12-02 (reverse it here if you disagree).** v1 is the project-chat desktop harness with automatic model routing, the terminal and browser panels, and the CLI, on Windows and macOS. Out of v1: Pocket and phone delivery (Phase 15, Steps 63 and 77), the dashboard and command palette (already retired), and Linux (Step 70). One named release, `v1.0.0`, replaces the `v0.5.0-beta` stop. Steps 63, 67, 68, 69 and 70 and the changelog's Pocket lines were rewritten to match. **Still open:** automation publishes only `build-*` tags and there is no named-tag procedure (Step 67); workspace versions are still `0.1.0-alpha`; Step 77 and the README's Pocket text are not yet reworded.
+2. **Release notes overclaim.** `scripts/release-notes.mjs` says every installer is signed, notarized and auto-updating. `release.yml` builds unsigned installers unless `CUESHEET_SIGNED_RELEASE` is set, and unsigned builds have no updater. Pass that variable to the publish job and branch the "Installing" text.
+3. **Unsigned packaged installs never check for updates.** In `desktop/src/main.ts`, `updates` stays undefined when signing is off, and the four-hourly timer needs `updates || !app.isPackaged`. Those users get no notice. A release-check-only service that compares the app version with Latest would close this.
+4. **Steps 65, 66, 68 and 69 are open.** They cover profiles for the published builds since 2026-10-06, the advisory triage, the security review and the backup and restore drill. Add to the security scope the terminal routes, the embedded browser, per-turn full access, and the DNS-rebinding exposure the terminal section records for the other daemon routes.
+5. **Unexercised paths:** a Codex-led turn, the packaged app with the terminal and browser, the terminal on macOS, a Windows toast (see the gotcha checklist), a live status-line capture, and the drop/paste attachment path.
+6. **Documentation.** The README's chat-workspace row says the feature has not been run live, and in the same cell says it was run live on 2026-12-01. Say which part each statement covers. The README's project-status block still describes the 2026-10-06 beta track. `CUESHEET.md` mirrors an older `AGENTS.md`, so regenerate it. A helper reported Prettier failures in `ui/src/agents.ts`, `ui/src/components/SharedMemory.tsx` and `ui/src/shared-memory.test.ts`; this session did not confirm them.
+7. **The status-line relay replaces a user's existing status line.** Consider a pass-through option before recommending it widely.
 
 ## Suggested order of attack
 
@@ -1785,7 +2897,7 @@ If you want the shortest path to something you can play with, do **Steps 1, 4, 5
 
 **Past alpha, the phase number is the order** — see the numbering rule under [Status](#status). Phase 7 came first because a second opinion is the thesis and it was the one claim the README could not back. Phases 8–13 then run in sequence, and the chain is a dependency chain rather than a ranking:
 
-**8 Projects → 9 `ollama` → 10 Limits → 11 the Desk → 12 the Commons → 13 the product → 14 the context economy.**
+**8 Projects → 9 `ollama` → 10 Limits → 11 the Desk → 12 the Commons → 13 the product → 14 the context economy → 15 Pocket → 16 release closure → 17 the 1.0 bar → 18 proposed extensions.**
 
 Projects because nothing above it can be scoped without them. `ollama` before Limits because a strip designed without a station that cannot run out is a strip that will need redesigning the week one arrives. Limits before the Desk because half the screen the operator asked for renders usage, and `usage()` returns `[]` from every harness today. The Desk after all three because a rebuilt UI full of placeholders is the expensive kind of mistake — you ship it, and then you cannot tell whether it is wrong or merely empty. The Commons after the Desk because its scoping question is answered by Phase 8 and its inbox needs somewhere to live. And the product last because signing, migrations and a CLI are the work that only pays off once the thing is worth installing.
 

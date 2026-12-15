@@ -44,7 +44,7 @@ npx cuesheetd                         # daemon alone on 127.0.0.1:7373
 
 ## Architecture
 
-**The daemon is the product.** `packages/daemon` exposes an HTTP + WebSocket API; the Desk, the Electron shell, the (empty) CLI and the future phone are all clients of exactly those routes. Anything that only the desktop app can do is a design error — if the app can do it, it is an HTTP call.
+**The daemon is the product.** `packages/daemon` exposes an HTTP + WebSocket API; the Desk, the Electron shell, the `cuesheet` CLI and the future phone are all clients of exactly those routes. Anything that only the desktop app can do is a design error — if the app can do it, it is an HTTP call.
 
 Dependency direction is strict: `core` ← `harness` ← `daemon` ← `ui` / `cli` / `desktop`.
 
@@ -52,10 +52,10 @@ Dependency direction is strict: `core` ← `harness` ← `daemon` ← `ui` / `cl
 |---|---|
 | `core` | Domain types, zod config schema + loader, leash checks, gate/verdict evaluation, project registry, Commons fact format, cross-platform path helpers |
 | `harness` | The `Harness` interface, the registry, and the built-in harnesses (`mock`, `Codex`, `codex`) |
-| `daemon` | `cuesheetd` — routes, per-project runtimes, run queue/store, event bus, standbys, Commons store and projections |
+| `daemon` | `cuesheetd` — routes, per-project runtimes, run queue/store, event bus, standbys, Commons store, projections and MCP recall |
 | `ui` | The Desk (React + Vite). One build, three consumers: browser, Electron, later the phone |
 | `desktop` | Electron main + preload. **CJS, bundled by esbuild** — the only package that is not ESM |
-| `cli` | `export {}`. The README documents commands that do not exist yet |
+| `cli` | `cuesheet` — an HTTP client of the daemon (projects, runs, chats, context, updates, standbys). `cuesheet statusline` is the one command that needs no daemon: it relays Claude Code's status-line usage to `~/.cuesheet/usage/` |
 
 ### The `Harness` interface is the central seam
 
@@ -99,6 +99,7 @@ Windows is a first-class target and most bugs found here were Windows bugs.
 
 - **A test calling `startDaemon` must pass an isolated `env`**, or it writes into the developer's real `~/.cuesheet/projects.json`. The failure is invisible locally and permanent.
 - `port: 0` binds ephemerally so suites run in parallel workers.
+- **Every published release has a captured profile** in `packages/daemon/src/fixtures/profiles/<tag>/`, and `profiles.test.ts` replays each one against the current build. A new release adds a directory by running `scripts/capture-profile.mjs` against a built worktree of that tag (the recipe is in the script's header). Never edit a profile by hand: it is what that build wrote, and `manifest.json` is what that build answered.
 - Wait on conditions, never on fixed timeouts — a runner under load does not finish an HTTP round trip plus a queue turn inside 20ms. Both `server.test.ts` and `queue.test.ts` carry a `waitFor` helper for this.
 
 ## Conventions

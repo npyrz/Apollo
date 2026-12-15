@@ -27,6 +27,9 @@
  */
 import {
   checkPath,
+  claudeUsageFile,
+  readClaudeDefaultModel,
+  readClaudeUsage,
   writeDeniedByRole,
   type Confinement,
   type HarnessProbe,
@@ -57,18 +60,37 @@ export interface ClaudeCodeOptions {
   bin?: string;
   /** Falls back to `--permission-mode acceptEdits`. See the note below. */
   permissionMode?: string;
+  /**
+   * Where `cuesheet statusline` relays Claude Code's measured usage; `null`
+   * reads nothing. Injectable so a test never reads the developer's real file.
+   */
+  usageFile?: string | null;
+  /**
+   * The CLI's configured default model. Injectable so a test never reads the
+   * developer's real `~/.claude/settings.json`.
+   */
+  configuredModel?: () => Promise<string | undefined>;
 }
 
 export function createClaudeCodeHarness(
   options: ClaudeCodeOptions = {},
 ): Harness {
   const bin = options.bin ?? CLAUDE_BIN;
+  const usageFile =
+    options.usageFile === undefined ? claudeUsageFile() : options.usageFile;
 
   // Survives between runs, and is lost on restart — which is right rather than
   // a shortcoming. A window remembered across a restart is of unknown age;
   // `seenAt` would say so, and "I do not know" is a better answer than a stale
   // number nobody asked for.
   let lastSeen: UsageWindow[] = [];
+  const configuredModel =
+    options.configuredModel ?? (() => readClaudeDefaultModel());
+  // What a default seat's run last resolved to, from the stream's init line.
+  // With nothing configured this is the only honest way to name the model a
+  // bare `claude -p` picks — the plan decides it, and no file records it.
+  // Lost on restart, like `lastSeen`; the Desk then says "default model".
+  let resolvedDefault: string | undefined;
 
   const contextFiles: readonly ContextFile[] = [
     { path: "CLAUDE.md", scope: "project" },
@@ -112,16 +134,22 @@ export function createClaudeCodeHarness(
             error: `\`${bin} --version\` exited ${String(result.code)}.`,
           };
         }
+        const status = await spawnRun(binPath, ["auth", "status", "--json"], {
+          timeoutMs: PROBE_TIMEOUT_MS,
+        });
+        const signedIn =
+          status.code === 0 &&
+          asRecord(JSON.parse(status.stdout) as unknown)?.["loggedIn"] === true;
+        // Configured beats resolved: it is what the *next* run will use, and a
+        // remembered resolution goes stale the moment the user edits settings.
+        const defaultModel = (await configuredModel()) ?? resolvedDefault;
         return {
           installed: true,
-          // Not a login check, and it does not pretend to be. The CLI has no
-          // cheap "am I authenticated" query, and the alternative — a throwaway
-          // prompt — costs tokens on every poll of `/stations`. A run that
-          // turns out to be unauthenticated fails with the CLI's own message,
-          // which is more useful than a guess made here.
-          authed: true,
+          ...(signedIn ? {} : { error: "Sign in with claude auth login." }),
+          authed: signedIn,
           version: parseVersion(result.stdout),
           binPath,
+          ...(defaultModel !== undefined && { defaultModel }),
         };
       } catch (error) {
         return { installed: true, authed: false, binPath, error: text(error) };
@@ -129,32 +157,65 @@ export function createClaudeCodeHarness(
     },
 
     async usage(): Promise<UsageWindow[]> {
-      // **There is nothing to poll.** The CLI reports limits as
-      // `rate_limit_event` lines *inside* a run, never as a queryable command,
-      // so this cannot go and look — it reports what the last run overheard.
-      // That is why the windows carry `seenAt`: the answer is always
-      // historical, and a strip that forgets it draws this morning's five-hour
-      // window as though it were now.
+      // **There is still nothing to poll.** Two sources, both historical,
+      // which is why every window carries `seenAt`:
       //
-      // Held on the harness instance rather than in the daemon because the
-      // daemon polls `usage()`, and that is the whole seam. Wiring this needed
-      // no change to the `Harness` interface — which is what the plan's
-      // Deferred table predicted when it left the method returning `[]`.
+      // - What Claude Code's *status line* last measured, relayed to a file
+      //   by `cuesheet statusline` (see `core/claude-usage.ts`). The only
+      //   documented source of a percentage; present only if the user wired
+      //   the relay into their Claude Code settings.
+      // - What the last run here *overheard* as `rate_limit_event` lines: a
+      //   status, never a percentage, but the only source that knows about
+      //   overage.
       //
-      // Empty until a run has happened. The daemon turns that into an explicit
-      // `unknown` row rather than an empty strip.
-      return lastSeen;
+      // Merged by window name: a measurement beats a status, and age decides
+      // between two of a kind (see `mergeUsage`). Without the relay this is the
+      // old behaviour; with neither, it is empty and the daemon turns that
+      // into an explicit `unknown` row rather than an empty strip.
+      const measured =
+        usageFile === null ? [] : await readClaudeUsage(usageFile);
+      return mergeUsage(measured, lastSeen);
     },
 
     contextFiles,
+    // Its `writeConnectors` registers the daemon's MCP server with the CLI,
+    // so a run can call the memory tools and needs their provenance.
+    connectsMcp: true,
 
-    async writeConnectors(_connectors: readonly Connector[]): Promise<void> {
-      // MCP registration is M4. Deliberately inert rather than absent.
+    async writeConnectors(connectors: readonly Connector[]): Promise<void> {
+      const binPath = await which(bin);
+      if (binPath === null) return;
+      for (const connector of connectors) {
+        await configureClaudeConnector(binPath, connector);
+      }
     },
 
     async run(ctx: RunContext): Promise<RunResult> {
       const binPath = (await which(bin)) ?? bin;
-      const args = buildArgs(ctx.station, options.permissionMode);
+      // `bypassPermissions` only for a turn the user explicitly opened up —
+      // never a default, never a config value. Without it a headless run has
+      // no one to answer "may I run this?" and anything outside the
+      // workspace simply fails, which is the right default and the wrong
+      // answer when the user asked for exactly that.
+      const args = buildArgs(
+        ctx.station,
+        ctx.fullAccess ? "bypassPermissions" : options.permissionMode,
+      );
+      if (ctx.isolatedWriter)
+        args.push(
+          "--tools",
+          "Read,Grep,Glob,Edit,Write",
+          "--strict-mcp-config",
+          "--setting-sources",
+          "",
+          "--disable-slash-commands",
+        );
+      if (ctx.readOnlyTools)
+        args.push(
+          "--tools",
+          ctx.patchOnly ? "" : "Read,Grep,Glob",
+          "--strict-mcp-config",
+        );
 
       // The Station the *observer* checks against, which is not quite the
       // configured one — see `observedStation`.
@@ -164,11 +225,25 @@ export function createClaudeCodeHarness(
         (windows) => {
           lastSeen = windows;
         },
+        ctx.terminalOutput,
       );
 
       const reader = jsonLineReader(
         (value) => {
-          for (const event of mapStreamEvent(value, state)) ctx.emit(event);
+          for (const event of mapStreamEvent(value, state)) {
+            // Only a seat that named no model tells us what "default" means;
+            // an `--model opus` run resolving to Opus says nothing about it.
+            if (
+              event.t === "tool" &&
+              event.name === "agent.model" &&
+              ctx.station.model === undefined
+            ) {
+              const model = asRecord(event.input)?.["model"];
+              if (typeof model === "string" && model !== "unknown")
+                resolvedDefault = model;
+            }
+            ctx.emit(event);
+          }
         },
         // Anything that is not JSON becomes text rather than an error, exactly
         // as the plan requires. A CLI that prints one progress line to stdout
@@ -183,11 +258,17 @@ export function createClaudeCodeHarness(
         // `cmd.exe`, and argv is where quoting bugs become injection bugs.
         stdin: ctx.brief,
         signal: ctx.signal,
+        captureStdout: false,
         onStdout: (line) => reader.push(`${line}\n`),
         // stderr is diagnostics, not output. Surfaced as text so a failure is
         // readable in the run log instead of vanishing.
         onStderr: (line) => {
-          if (line.trim() !== "") ctx.emit({ t: "text", chunk: `${line}\n` });
+          if (line.trim())
+            ctx.emit(
+              ctx.terminalOutput
+                ? { t: "tool", name: "stderr", input: line }
+                : { t: "text", chunk: `${line}\n` },
+            );
         },
       });
       reader.flush();
@@ -217,6 +298,73 @@ export function createClaudeCodeHarness(
       return { status: "done", cost: state.total(), diff };
     },
   };
+}
+
+/**
+ * Claude Code owns its config format, so use the CLI that owns it.
+ *
+ * `--scope user` is deliberate: the Cuesheet daemon is one machine-level
+ * service shared by every project. A project-local `.mcp.json` entry would be
+ * duplicated into every checkout and would ask for approval in every one.
+ */
+export function claudeConnectorArgs(connector: Connector): readonly string[] {
+  if ("url" in connector) {
+    return [
+      "mcp",
+      "add",
+      "--scope",
+      "user",
+      "--transport",
+      "http",
+      connector.name,
+      connector.url,
+    ];
+  }
+  return [
+    "mcp",
+    "add",
+    "--scope",
+    "user",
+    ...Object.entries(connector.env ?? {}).flatMap(([key, value]) => [
+      "--env",
+      `${key}=${value}`,
+    ]),
+    connector.name,
+    "--",
+    connector.command,
+    ...(connector.args ?? []),
+  ];
+}
+
+async function configureClaudeConnector(
+  binPath: string,
+  connector: Connector,
+): Promise<void> {
+  const current = await spawnRun(binPath, ["mcp", "get", connector.name], {
+    timeoutMs: PROBE_TIMEOUT_MS,
+  });
+  const fingerprint =
+    "url" in connector
+      ? connector.url
+      : [connector.command, ...(connector.args ?? [])].join(" ");
+  if (current.code === 0 && current.stdout.includes(fingerprint)) return;
+
+  if (current.code === 0) {
+    // No scope flag: Claude removes the matching entry from whichever scope
+    // owns it. That repairs an older local registration before writing the
+    // machine-level one rather than leaving two names that shadow each other.
+    await spawnRun(binPath, ["mcp", "remove", connector.name], {
+      timeoutMs: PROBE_TIMEOUT_MS,
+    });
+  }
+  const added = await spawnRun(binPath, claudeConnectorArgs(connector), {
+    timeoutMs: PROBE_TIMEOUT_MS,
+  });
+  if (added.code !== 0) {
+    throw new Error(
+      `Claude Code could not register the ${connector.name} MCP server: ${added.stderr.trim() || added.stdout.trim()}`,
+    );
+  }
 }
 
 /**
@@ -258,6 +406,7 @@ export function buildArgs(
     permissionMode,
   ];
   if (station.model) args.push("--model", station.model);
+  if (station.effort) args.push("--effort", station.effort);
   return args;
 }
 
@@ -288,6 +437,7 @@ export interface StreamState {
 }
 
 interface InternalState extends StreamState {
+  terminalOutput: boolean;
   onUsage?: (windows: UsageWindow[]) => void;
   seenMessages: Set<string>;
   tokensIn: number;
@@ -305,10 +455,12 @@ export function createStreamState(
   emit: (event: HarnessEvent) => void = () => undefined,
   /** Called whenever the stream reports a limit, so `usage()` can answer. */
   onUsage?: (windows: UsageWindow[]) => void,
+  terminalOutput = false,
 ): StreamState {
   const state: InternalState = {
     errored: false,
     usage: [],
+    terminalOutput,
     ...(onUsage !== undefined && { onUsage }),
     seenMessages: new Set<string>(),
     tokensIn: 0,
@@ -360,11 +512,29 @@ export function mapStreamEvent(
       return mapSystem(ev);
     case "assistant":
       return mapAssistant(ev, s);
-    case "user":
+    case "user": {
+      if (s.terminalOutput) {
+        const content = asRecord(ev["message"])?.["content"];
+        if (Array.isArray(content))
+          return content.flatMap((v) => {
+            const block = asRecord(v);
+            return block?.["type"] === "tool_result" &&
+              typeof block["content"] === "string"
+              ? [
+                  {
+                    t: "tool" as const,
+                    name: "tool.result",
+                    input: block["content"].slice(-8000),
+                  },
+                ]
+              : [];
+          });
+      }
       // Tool *results* are echoed back into the stream. They are the model's
       // input, not its output, and rendering them doubles every tool call in
       // the run log. The `tool` event already recorded that the call happened.
       return [];
+    }
     case "rate_limit_event": {
       // Step 37 wired this up. It still produces no `HarnessEvent` — a limit
       // is a fact about the plan, not something the run did, and showing it in
@@ -401,8 +571,12 @@ function mapSystem(ev: Record<string, unknown>): HarnessEvent[] {
   // run. Rendering them would bury the actual output.
   if (ev["subtype"] === "thinking_tokens") return [];
   if (ev["subtype"] === "init") {
+    // A structured event, not text. It used to be `Started <model>.` as a
+    // text chunk, and text is what a chat answer is assembled from — so every
+    // Claude-led answer opened with the banner. The resolved model is still
+    // worth showing (an unpinned seat says "sonnet"; this says which one).
     const model = typeof ev["model"] === "string" ? ev["model"] : "unknown";
-    return [{ t: "text", chunk: `Started ${model}.\n` }];
+    return [{ t: "tool", name: "agent.model", input: { model } }];
   }
   return [];
 }
@@ -600,10 +774,10 @@ export function mapRateLimit(value: unknown): UsageWindow[] {
   // allowance ends, so a runtime that reports it is in overage has reported
   // that the plan window is spent. That is `used: 1` as a fact.
   //
-  // It matters out of proportion to its size: it is the only path by which any
-  // shipped harness reaches `state: "measured"`, and therefore the only way
-  // the pre-run check of Step 38 can refuse a run on real data rather than on
-  // a test double.
+  // It matters out of proportion to its size: without the status-line relay
+  // it is the only path by which this harness reaches `state: "measured"`,
+  // and therefore the only way the pre-run check of Step 38 can refuse a
+  // Claude Code run on real data.
   const inOverage = info["isUsingOverage"] === true;
 
   const windows: UsageWindow[] = [
@@ -631,6 +805,44 @@ export function mapRateLimit(value: unknown): UsageWindow[] {
   }
 
   return windows;
+}
+
+/**
+ * Relayed measurements and overheard statuses, one row per window name.
+ *
+ * Both sources name the plan window `five_hour`, so without this the strip
+ * would draw the same window twice — once as a bar and once as "not blocked".
+ *
+ * **A measurement beats a status, whatever their ages.** The obvious rule was
+ * "newer wins", and it hid the bar after every Cuesheet run: the run's
+ * overheard `not-blocked` is always newer than the relay file. But a relayed
+ * percentage that has not reset is a floor — usage in a window only grows —
+ * while "not blocked" adds nothing to it. Age decides only between two rows of
+ * the same kind, so an overheard overage (`used: 1`) newer than the relay
+ * still replaces it.
+ */
+export function mergeUsage(
+  measured: readonly UsageWindow[],
+  overheard: readonly UsageWindow[],
+): UsageWindow[] {
+  const seen = (window: UsageWindow): number => {
+    const at = "seenAt" in window ? window.seenAt : undefined;
+    const parsed = at === undefined ? NaN : Date.parse(at);
+    return Number.isFinite(parsed) ? parsed : -Infinity;
+  };
+  const rows = new Map<string, UsageWindow>();
+  for (const window of [...measured, ...overheard]) {
+    const current = rows.get(window.window);
+    const isMeasured = window.state === "measured";
+    const wasMeasured = current?.state === "measured";
+    if (
+      current === undefined ||
+      (isMeasured && !wasMeasured) ||
+      (isMeasured === wasMeasured && seen(window) > seen(current))
+    )
+      rows.set(window.window, window);
+  }
+  return [...rows.values()];
 }
 
 /** Epoch seconds to an ISO string, or nothing when the field is absent. */

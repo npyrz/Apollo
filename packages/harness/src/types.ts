@@ -166,6 +166,18 @@ export interface CostDelta {
  * them, which is the failure this interface exists to prevent.
  */
 export interface RunContext {
+  gpuLayers?: number;
+  readOnlyTools?: boolean;
+  patchOnly?: boolean;
+  isolatedWriter?: boolean;
+  terminalOutput?: boolean;
+  /** Attached image files, for CLIs that take images as input (Codex `--image`). */
+  images?: readonly string[];
+  /**
+   * The user opted this turn out of the CLI's workspace sandbox. Only ever
+   * set for a chat lead, per turn, from an explicit choice in the Desk.
+   */
+  fullAccess?: boolean;
   runId: RunId;
   /** The Station this invocation is acting as. */
   stationId: string;
@@ -230,12 +242,23 @@ export interface ContextFile {
 }
 
 /** An MCP connector to register with a runtime. */
-export interface Connector {
-  name: string;
-  command: string;
-  args?: readonly string[];
-  env?: Readonly<Record<string, string>>;
-}
+export type Connector =
+  | {
+      name: string;
+      /** A shared Streamable HTTP server, such as the daemon's `/mcp` route. */
+      url: string;
+      command?: never;
+      args?: never;
+      env?: never;
+    }
+  | {
+      name: string;
+      /** A process the client starts and speaks MCP to over stdio. */
+      command: string;
+      args?: readonly string[];
+      env?: Readonly<Record<string, string>>;
+      url?: never;
+    };
 
 // ── The interface ───────────────────────────────────────────────────────────
 
@@ -268,6 +291,23 @@ export interface Harness {
    * `claude-code` — so the claim travels from whoever can actually make it.
    */
   confinement?(role: Role): Confinement;
+  /**
+   * Whether a run of this harness can call the MCP servers that
+   * `writeConnectors` registered — the daemon's Commons memory tools — Step 61.
+   *
+   * The daemon puts run provenance (project, Station, run) in the brief only
+   * for a runtime that can use it. Until this existed, that was decided by
+   * `harness.id === "claude-code" || harness.id === "codex"`: feature
+   * detection on an id, which meant a third-party harness that registered the
+   * connector perfectly could never be told whose run it was, and nothing in
+   * this interface would have said why. Optional; absent means "no".
+   *
+   * This is the shape the capability question was answered with: a typed
+   * member per capability the daemon actually branches on, added when it
+   * starts branching — never a `capabilities` bag, and never a check on `id`
+   * or `vendor`. See Step 61 in `PLAN-STEP.MD`.
+   */
+  readonly connectsMcp?: boolean;
 }
 
 /** Re-exported so a harness module needs one import, as in the README. */

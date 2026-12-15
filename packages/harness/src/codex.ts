@@ -43,12 +43,15 @@
  */
 import {
   checkPath,
+  readCodexDefaultModel,
   writeDeniedByRole,
   type Confinement,
   type HarnessProbe,
   type StandbyAnswer,
   type Station,
 } from "@cuesheet/core";
+import { join } from "node:path";
+import { readCodexUsage } from "./codex-usage.js";
 import { observedStation } from "./observe.js";
 import { jsonLineReader, run as spawnRun, which } from "./spawn.js";
 import type {
@@ -76,10 +79,25 @@ export interface CodexOptions {
    * role, which is what you want — see {@link sandboxFor}.
    */
   sandbox?: string;
+  /**
+   * The CLI's configured default model. Injectable so a test never reads the
+   * developer's real `~/.codex/config.toml`.
+   */
+  configuredModel?: () => Promise<string | undefined>;
 }
 
 export function createCodexHarness(options: CodexOptions = {}): Harness {
-  const bin = options.bin ?? CODEX_BIN;
+  const bin = options.bin ?? process.env["CUESHEET_CODEX_BIN"] ?? CODEX_BIN;
+  async function resolveBin() {
+    const local = process.env["LOCALAPPDATA"];
+    if (process.platform === "win32" && local && bin === CODEX_BIN) {
+      const installed = await which(
+        join(local, "Cuesheet", "tools", "node_modules", ".bin", "codex.cmd"),
+      );
+      if (installed) return installed;
+    }
+    return which(bin);
+  }
 
   // Codex reads `AGENTS.md` at the project root and `~/.codex/AGENTS.md` for
   // the user scope. Both were confirmed on disk rather than assumed: the
@@ -106,7 +124,7 @@ export function createCodexHarness(options: CodexOptions = {}): Harness {
     },
 
     async probe(): Promise<HarnessProbeResult> {
-      const binPath = await which(bin);
+      const binPath = await resolveBin();
       if (binPath === null) {
         return {
           installed: false,
@@ -134,12 +152,19 @@ export function createCodexHarness(options: CodexOptions = {}): Harness {
         // one. A failure here is reported as "not authed", never as "not
         // installed": the binary plainly is.
         const auth = await loginStatus(binPath);
+        // Config only: Codex's `--json` stream names no model, so unlike
+        // `claude-code` there is no resolved model to fall back on, and an
+        // unconfigured seat is reported as the CLI's unnamed default.
+        const defaultModel = await (
+          options.configuredModel ?? (() => readCodexDefaultModel())
+        )();
         return {
           installed: true,
           authed: auth.authed,
           version: parseVersion(result.stdout),
           binPath,
           ...(auth.error !== undefined && { error: auth.error }),
+          ...(defaultModel !== undefined && { defaultModel }),
         };
       } catch (error) {
         return { installed: true, authed: false, binPath, error: text(error) };
@@ -147,25 +172,50 @@ export function createCodexHarness(options: CodexOptions = {}): Harness {
     },
 
     async usage(): Promise<UsageWindow[]> {
-      // Codex reports token counts per turn (`turn.completed.usage`) but says
-      // nothing about plan windows — there is no equivalent of Claude Code's
-      // `rate_limit_event` in the captured streams. So there is no honest
-      // window to report, and M2 will have to get this vendor's limits from
-      // somewhere else. `[]` rather than a fabricated 0%.
-      return [];
+      const path = await resolveBin();
+      return path ? readCodexUsage(path) : [];
     },
 
     contextFiles,
+    // Its `writeConnectors` registers the daemon's MCP server with the CLI,
+    // so a run can call the memory tools and needs their provenance.
+    connectsMcp: true,
 
-    async writeConnectors(_connectors: readonly Connector[]): Promise<void> {
-      // Codex keeps MCP servers in `~/.codex/config.toml` under `[mcp_servers]`
-      // and has a `codex mcp` subcommand for managing them. Wiring that is M4;
-      // inert rather than absent, so the milestone is additive.
+    async writeConnectors(connectors: readonly Connector[]): Promise<void> {
+      const binPath = await resolveBin();
+      if (binPath === null) return;
+      for (const connector of connectors) {
+        await configureCodexConnector(binPath, connector);
+      }
     },
 
     async run(ctx: RunContext): Promise<RunResult> {
-      const binPath = (await which(bin)) ?? bin;
-      const args = buildArgs(ctx.station, options.sandbox);
+      const binPath = (await resolveBin()) ?? bin;
+      // `danger-full-access` only for a turn the user explicitly opened up;
+      // see `RunContext.fullAccess`. `sandboxFor` still never returns it.
+      const args = buildArgs(
+        ctx.station,
+        ctx.isolatedWriter
+          ? "workspace-write"
+          : ctx.patchOnly
+            ? "read-only"
+            : ctx.fullAccess
+              ? "danger-full-access"
+              : options.sandbox,
+        ctx.images,
+      );
+
+      if (ctx.isolatedWriter)
+        args.splice(1, 0, "--ephemeral", "--ignore-user-config");
+      if (ctx.patchOnly)
+        args.splice(
+          1,
+          0,
+          "--ephemeral",
+          "--ignore-user-config",
+          "--disable",
+          "shell_tool",
+        );
 
       const state = createCodexState(
         // Resolved through `realpath` for the same reason `claude-code.ts`
@@ -174,6 +224,7 @@ export function createCodexHarness(options: CodexOptions = {}): Harness {
         // arrive as `/private/tmp/...`. Comparing a resolved path against an
         // unresolved one denies files that are plainly inside the workspace.
         await observedStation(ctx.station, ctx.workspace.path),
+        ctx.terminalOutput,
       );
 
       const reader = jsonLineReader(
@@ -194,6 +245,7 @@ export function createCodexHarness(options: CodexOptions = {}): Harness {
         // through `cmd.exe`, where argv quoting bugs become injection bugs.
         stdin: ctx.brief,
         signal: ctx.signal,
+        captureStdout: false,
         onStdout: (line) => reader.push(`${line}\n`),
         onStderr: (line) => {
           // Codex logs MCP transport failures to stderr at ERROR level on
@@ -201,7 +253,11 @@ export function createCodexHarness(options: CodexOptions = {}): Harness {
           // noise from the user's own `~/.codex/config.toml`, not this run's
           // problem, and surfacing them makes every run log look broken.
           if (line.trim() === "" || isTransportNoise(line)) return;
-          ctx.emit({ t: "text", chunk: `${line}\n` });
+          ctx.emit(
+            ctx.terminalOutput
+              ? { t: "tool", name: "stderr", input: line }
+              : { t: "text", chunk: `${line}\n` },
+          );
         },
       });
       reader.flush();
@@ -233,6 +289,55 @@ export function createCodexHarness(options: CodexOptions = {}): Harness {
   };
 }
 
+/** The argv observed from `codex mcp add --help` in Step 49. */
+export function codexConnectorArgs(connector: Connector): readonly string[] {
+  if ("url" in connector) {
+    return ["mcp", "add", connector.name, "--url", connector.url];
+  }
+  return [
+    "mcp",
+    "add",
+    ...Object.entries(connector.env ?? {}).flatMap(([key, value]) => [
+      "--env",
+      `${key}=${value}`,
+    ]),
+    connector.name,
+    "--",
+    connector.command,
+    ...(connector.args ?? []),
+  ];
+}
+
+async function configureCodexConnector(
+  binPath: string,
+  connector: Connector,
+): Promise<void> {
+  const current = await spawnRun(
+    binPath,
+    ["mcp", "get", connector.name, "--json"],
+    { timeoutMs: PROBE_TIMEOUT_MS },
+  );
+  const fingerprint =
+    "url" in connector
+      ? connector.url
+      : [connector.command, ...(connector.args ?? [])].join(" ");
+  if (current.code === 0 && current.stdout.includes(fingerprint)) return;
+
+  if (current.code === 0) {
+    await spawnRun(binPath, ["mcp", "remove", connector.name], {
+      timeoutMs: PROBE_TIMEOUT_MS,
+    });
+  }
+  const added = await spawnRun(binPath, codexConnectorArgs(connector), {
+    timeoutMs: PROBE_TIMEOUT_MS,
+  });
+  if (added.code !== 0) {
+    throw new Error(
+      `Codex could not register the ${connector.name} MCP server: ${added.stderr.trim() || added.stdout.trim()}`,
+    );
+  }
+}
+
 /** The default instance, registered by `defaultHarnesses()`. */
 export const codexHarness: Harness = createCodexHarness();
 
@@ -246,11 +351,12 @@ export const codexHarness: Harness = createCodexHarness();
  * `reviewer` "cannot write to the workspace"; `read-only` is what makes that
  * true of the subprocess rather than of a sentence in its prompt.
  *
- * `danger-full-access` is deliberately unreachable, including through
+ * `danger-full-access` is unreachable from config and roles, including through
  * `CodexOptions.sandbox`'s intended use. `claude-code.ts` refused to default
  * to `bypassPermissions` for the same reason — an escape hatch that exists
  * gets used, and this one lifts the guards on everything outside the
- * workspace.
+ * workspace. The one way in is a single chat turn the user explicitly marks
+ * as full access in the Desk (`RunContext.fullAccess`), recorded on the run.
  */
 export function sandboxFor(station: Station): string {
   // `worker` joins the read-only seats, and it is the one of the three the
@@ -280,15 +386,30 @@ export function sandboxFor(station: Station): string {
  * The trailing `-` makes the prompt come from stdin. Without it Codex would
  * want the prompt as an argument, which is the thing this deliberately avoids.
  */
-export function buildArgs(station: Station, sandbox?: string): string[] {
+export function buildArgs(
+  station: Station,
+  sandbox?: string,
+  images: readonly string[] = [],
+): string[] {
   const args = [
     "exec",
+    // `--image=` and never `--image <path>`: the flag is variadic, and in the
+    // spaced form it would also swallow the trailing `-` that means "stdin".
+    ...images.map((path) => "--image=" + path),
     "--json",
     "--skip-git-repo-check",
     "--sandbox",
     sandbox ?? sandboxFor(station),
   ];
   if (station.model) args.push("--model", station.model);
+  // Codex tops out at `xhigh`; `max` is Claude's word for the same ceiling.
+  // A bare word is not valid TOML, and `-c` falls back to a literal string.
+  if (station.effort)
+    args.push(
+      "-c",
+      "model_reasoning_effort=" +
+        (station.effort === "max" ? "xhigh" : station.effort),
+    );
   args.push("-");
   return args;
 }
@@ -345,6 +466,7 @@ export interface CodexState {
 }
 
 interface InternalState extends CodexState {
+  terminalOutput: boolean;
   tokensIn: number;
   tokensOut: number;
   cacheRead: number;
@@ -354,7 +476,10 @@ interface InternalState extends CodexState {
   announced: Set<string>;
 }
 
-export function createCodexState(station: Station): CodexState {
+export function createCodexState(
+  station: Station,
+  terminalOutput = false,
+): CodexState {
   const state: InternalState = {
     errored: false,
     tokensIn: 0,
@@ -363,6 +488,7 @@ export function createCodexState(station: Station): CodexState {
     pending: [],
     station,
     announced: new Set<string>(),
+    terminalOutput,
     drainCost() {
       const drained = state.pending;
       state.pending = [];
@@ -463,6 +589,22 @@ function mapItem(
       return [];
 
     case "command_execution": {
+      if (
+        state.terminalOutput &&
+        ev["type"] === "item.completed" &&
+        once(state, id, "result")
+      )
+        return [
+          {
+            t: "tool",
+            name: "shell.result",
+            input: {
+              command: item["command"],
+              output: String(item["aggregated_output"] ?? "").slice(-8000),
+              exitCode: item["exit_code"],
+            },
+          },
+        ];
       // Announced once, when it starts. The identical `item.completed` that
       // follows would otherwise render every command twice in the run log.
       if (!once(state, id, "cmd")) return [];

@@ -52,8 +52,16 @@ export type {
   LineReader,
 } from "./spawn.js";
 
-export { diffWorkspace, isGitRepo, parseNumstat, EMPTY_DIFF } from "./git.js";
-export type { GitDiffOptions } from "./git.js";
+export {
+  diffWorkspace,
+  diffSnapshots,
+  isGitRepo,
+  parseNumstat,
+  rewindPatch,
+  snapshotWorkspace,
+  EMPTY_DIFF,
+} from "./git.js";
+export type { GitDiffOptions, RewindResult } from "./git.js";
 
 export {
   createMockHarness,
@@ -66,6 +74,7 @@ export type { MockHarnessOptions } from "./mock.js";
 export {
   createClaudeCodeHarness,
   claudeCodeHarness,
+  claudeConnectorArgs,
   buildArgs,
   parseVersion,
   mapStreamEvent,
@@ -78,6 +87,7 @@ export type { ClaudeCodeOptions, StreamState } from "./claude-code.js";
 export {
   createCodexHarness,
   codexHarness,
+  codexConnectorArgs,
   buildArgs as buildCodexArgs,
   parseVersion as parseCodexVersion,
   mapCodexEvent,
@@ -101,6 +111,11 @@ export {
   seatRefusal,
   OLLAMA_BIN,
   OLLAMA_DEFAULT_HOST,
+  fitLocal,
+  LOCAL_BRIEF_CHARS,
+  LOCAL_CTX,
+  LOCAL_OUTPUT,
+  LOCAL_SYSTEM_PROMPT,
 } from "./ollama.js";
 export type { OllamaOptions, OllamaState } from "./ollama.js";
 

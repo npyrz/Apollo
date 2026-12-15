@@ -2,31 +2,59 @@
  * `cuesheetd` — the HTTP + WebSocket surface.
  *
  * This is the product. The Desk, the CLI, and later the phone are all clients
- * of exactly these routes, so there are no Electron-only shortcuts here: if
- * the app can do it, it is an HTTP call, and M3's phone gets it for free.
- *
- * Bound to loopback. Nothing here is authenticated, which is fine only
- * because nothing here is reachable off the machine — pairing tokens and a
- * tailnet are M3, and that is the point at which this comment has to change.
+ * of HTTP routes, so there are no Electron-only shortcuts here: if the app
+ * can do it, it is an HTTP call. The Desk binds to loopback.
  */
+import {
+  auditContext as auditContextLoads,
+  type HarnessContextFiles,
+} from "./context-audit.js";
 import Fastify, { type FastifyInstance } from "fastify";
+import { providerTools } from "./provider-routes.js";
+import { modelCaller, type AskModel } from "./coordinator.js";
+import { registerUserProfile } from "./user-profile.js";
+import {
+  createTransferService,
+  mountTransferRoutes,
+  type TransferService,
+} from "./transfer-routes.js";
+import { registerChatRoutes } from "./chat-routes.js";
+import { registerGitRoutes } from "./git-routes.js";
+import { registerUploadRoutes } from "./uploads.js";
+import {
+  createTerminalManager,
+  registerTerminalRoutes,
+  type TerminalManager,
+} from "./terminal.js";
 import websocket from "@fastify/websocket";
 import { stat } from "node:fs/promises";
 import type { ContextFile } from "@cuesheet/harness";
+import type { Connector } from "@cuesheet/harness";
+import { rewindPatch } from "@cuesheet/harness";
 import {
   addStation,
   buildLedger,
   isFactId,
+  slugify,
   cappedHarnesses,
+  checkBrief,
   checkLimits,
+  estimateTokens,
+  loadConfigFrom,
+  projectConfigSearchPaths,
+  utf8Bytes,
   chooseFallback,
   ConfigError,
+  ConfigTooNewError,
   configFile,
+  createMigrationLog,
   createProjectRegistry,
+  DEFAULT_MAX_BRIEF_BYTES,
   DEFAULT_PORT,
   expandHome,
   hostEnv,
   isProjectId,
+  isTerminalStatus,
   legacyProjectRoot,
   loadConfig,
   migrateLegacyConfig,
@@ -36,14 +64,31 @@ import {
   runsDir,
   stationIdTaken,
   type HostEnv,
+  type Fact,
   type LoadedConfig,
+  type MigrationLog,
   type Project,
   type ProjectRegistry,
   type RunEvent,
 } from "@cuesheet/core";
 import { createEventBus, DEFAULT_REPLAY_LIMIT, type EventBus } from "./bus.js";
 import { type RunDetailResponse, type RunStore } from "./store.js";
+import {
+  RunStoreRequiresSqliteError,
+  type RunStoreBackend,
+} from "./store-backend.js";
+import { RunsSchemaTooNewError } from "./store-sqlite.js";
+import {
+  createRepoMapper,
+  type RepoMapper,
+  type RepoMapperOptions,
+} from "./repomap.js";
 import { type RunExecutor } from "./executor.js";
+import {
+  auditContext,
+  unknownContext,
+  type HarnessContext,
+} from "./context.js";
 import {
   createProjectRuntimes,
   type ProjectRuntime,
@@ -69,13 +114,20 @@ import {
 import {
   createCommonsStore,
   CommonsError,
+  CommonsSyncError,
   type CommonsStore,
 } from "./commons.js";
+import {
+  createCommonsInbox,
+  CommonsInboxError,
+  type CommonsInbox,
+} from "./commons-inbox.js";
 import { isRunId } from "./ids.js";
 import {
   createCommonsProjector,
   type CommonsProjector,
 } from "./projections.js";
+import { createCommonsMcpHandler, type MemoryWriteInput } from "./mcp.js";
 import {
   currentLock,
   findRunningDaemon,
@@ -83,9 +135,16 @@ import {
   removeLock,
   writeLock,
 } from "./lockfile.js";
+import { createDiagnostics, type Diagnostics } from "./diagnostics.js";
 import { DAEMON_VERSION } from "./version.js";
+import { registerUpdateRoutes, type UpdateService } from "./updates.js";
 
 export interface StartDaemonOptions {
+  modelRouting?: boolean;
+  askModel?: AskModel;
+  invalidateProbe?: (id: string) => void;
+  diagnostics?: Diagnostics;
+  updates?: UpdateService;
   /** `0` binds an ephemeral port — what tests use, so they never collide. */
   port?: number;
   host?: string;
@@ -118,8 +177,14 @@ export interface StartDaemonOptions {
    * exact thing this step exists to prevent. Use `storeFactory` otherwise.
    */
   store?: RunStore;
-  /** Build a store per project. Defaults to files under the project's dir. */
-  storeFactory?: (project: Project) => RunStore;
+  /** Build a store per project. Defaults to the project's own `runs.db`. */
+  storeFactory?: (project: Project) => RunStore | Promise<RunStore>;
+  /**
+   * `sqlite` (the default) or `files`. Read from `CUESHEET_RUN_STORE` when
+   * absent; see `store-backend.ts` for why this is an installation-level
+   * choice rather than a config table.
+   */
+  storeBackend?: RunStoreBackend;
   /**
    * The project registry. Defaults to `~/.cuesheet/projects.json`.
    *
@@ -156,8 +221,27 @@ export interface StartDaemonOptions {
   usageSources?: () => readonly UsageSource[];
   /** The Commons. Defaults to `~/.cuesheet/commons` under `env`'s homedir. */
   commons?: CommonsStore;
+  /** Pending agent captures. Defaults outside the Git-backed Commons store. */
+  commonsInbox?: CommonsInbox;
   /** Context targets declared by the registered harnesses. */
   contextFiles?: () => readonly ContextFile[];
+  /** Context declarations kept per harness for the read-only cost audit. */
+  harnessContextFiles?: HarnessContextFiles;
+  /**
+   * Which context files each harness loads, and its vendor — Step 62's audit.
+   * Per harness rather than the flat list above, because the audit's whole
+   * point is multiplying a file by the Stations that load it. Supplied by
+   * `harnessRuntime()`; absent, every harness is reported as unknown.
+   */
+  harnessContext?: HarnessContext;
+  /**
+   * Where the repo map's wasm lives (Step 59). The defaults resolve beside
+   * this package, which is right for `cuesheetd` and wrong inside the bundled
+   * Electron main process — so the desktop passes both paths.
+   */
+  repoMap?: RepoMapperOptions;
+  /** Register daemon-owned MCP servers in the installed harness runtimes. */
+  writeConnectors?: (connectors: readonly Connector[]) => Promise<void>;
   replayLimit?: number;
   /** Off in tests, so a test run never clobbers a real daemon's lockfile. */
   writeLockFile?: boolean;
@@ -171,9 +255,14 @@ export interface StartDaemonOptions {
 }
 
 export interface ExecutorFactoryDeps {
+  projectRoot?: string;
   /** Reads the currently loaded config. Call per run, never cache the result. */
   config: () => LoadedConfig;
   env: HostEnv;
+  /** The project this executor belongs to; there is no daemon-wide active one. */
+  projectId: string;
+  /** User facts plus facts tagged for this project, read at run time. */
+  memoryFacts: () => Promise<Fact[]>;
   /**
    * Which harnesses are at or past `block_at` right now.
    *
@@ -188,6 +277,15 @@ export interface ExecutorFactoryDeps {
    * who wired no usage sources.
    */
   capped?: () => Promise<readonly string[]>;
+  /**
+   * Bring this project's generated context up to date before a run reads it.
+   *
+   * Step 59: the repo map is regenerated when a run *starts*, not when it is
+   * queued — a run that waited behind another one should see the shape that
+   * run left behind. Supplied by `startDaemon`, which owns the projector;
+   * absent for a library caller, which then gets no regeneration at all.
+   */
+  refreshContext?: () => Promise<void>;
 }
 
 export interface DaemonHandle {
@@ -220,6 +318,7 @@ export interface DaemonHandle {
    * makes switching in Step 34 a client action that cannot disturb a run.
    */
   defaultProject: ProjectRuntime | null;
+  diagnostics: Diagnostics;
   close(): Promise<void>;
 }
 
@@ -236,6 +335,9 @@ export async function startDaemon(
 ): Promise<DaemonHandle> {
   const env = options.env ?? hostEnv();
   const host = options.host ?? "127.0.0.1";
+  if (!["127.0.0.1", "::1", "localhost"].includes(host)) {
+    throw new Error("The Desk API must stay on loopback.");
+  }
   const requestedPort = options.port ?? DEFAULT_PORT;
   const cwd = options.cwd ?? process.cwd();
   const writeLockFile = options.writeLockFile ?? true;
@@ -246,15 +348,22 @@ export async function startDaemon(
     createEventBus({
       replayLimit: options.replayLimit ?? DEFAULT_REPLAY_LIMIT,
     });
+  const diagnostics = options.diagnostics ?? createDiagnostics(env);
   const standbys = createStandbyRegistry();
   const prober = options.prober ?? unprobed;
   const harnessRoles = options.harnessRoles ?? unknownRoles;
   const harnessConfinement = options.harnessConfinement ?? unknownConfinement;
   const knownHarnesses = options.knownHarnesses ?? builtinHarnesses;
+  const harnessContext = options.harnessContext ?? unknownContext;
   const usage = createUsageCache({
     sources: options.usageSources ?? (() => []),
   });
   const commons = options.commons ?? createCommonsStore({ env });
+  const projectFacts = async (id: string) =>
+    (await commons.list()).filter(
+      (f) => !f.projects.length || f.projects.includes(id),
+    );
+  const commonsInbox = options.commonsInbox ?? createCommonsInbox({ env });
 
   // A finished run is the one moment plan usage actually moves — `claude-code`
   // learns its limits only from inside a run, so its answer changes exactly
@@ -267,16 +376,52 @@ export async function startDaemon(
     if (event.t === "done") usage.clear();
   });
   const registry = options.projectRegistry ?? createProjectRegistry({ env });
+  // Beside the registry and derived from the same `env`, so a test with an
+  // isolated home gets an isolated log without asking for one.
+  const migrationLog = createMigrationLog({ build: DAEMON_VERSION, env });
+  const repoMapper = createRepoMapper(options.repoMap);
+  // Why a project's last map could not be built, for `GET .../repo-map`. A map
+  // failure never fails a projection or a run — a missing grammar costs the
+  // agent a few `ls` calls, not the operator their work — so without this the
+  // reason would exist only in a log line.
+  const repoMapErrors = new Map<string, string>();
+  const projectRepoMap = async (project: Project): Promise<string | null> => {
+    try {
+      const loaded = await loadConfigFrom(
+        projectConfigSearchPaths(project.root, project.id, env),
+        project.root,
+        env,
+      );
+      const settings = loaded.config.repo_map;
+      if (settings.mode === "off") {
+        repoMapErrors.delete(project.id);
+        return null;
+      }
+      const rendered = await repoMapper.render(
+        project.root,
+        settings.max_bytes,
+      );
+      repoMapErrors.delete(project.id);
+      return rendered.text;
+    } catch (error) {
+      repoMapErrors.set(project.id, errorText(error));
+      diagnostics.error("repo-map-failed", error);
+      return null;
+    }
+  };
   const projector = createCommonsProjector({
     store: commons,
     registry,
     env,
     contextFiles: options.contextFiles ?? (() => []),
+    repoMap: projectRepoMap,
   });
 
   const runtimes = createProjectRuntimes({
     registry,
     env,
+    migrationLog,
+    diagnostics,
     globalBus: bus,
     standbys,
     reconcile,
@@ -292,12 +437,24 @@ export async function startDaemon(
       executorFactory: (deps: ExecutorFactoryDeps) =>
         (options.executorFactory as (d: ExecutorFactoryDeps) => RunExecutor)({
           ...deps,
+          memoryFacts: () => projectFacts(deps.projectId),
           capped: async () =>
             cappedHarnesses(
               (await usage.get()).harnesses,
               deps.config().config.limits,
             ),
+          // Only when this project has asked for a map. Regenerating the
+          // Commons block on every run is otherwise a no-op that still reads
+          // every context file, and runs should not pay for features they
+          // have not turned on.
+          refreshContext: async () => {
+            if (deps.config().config.repo_map.mode === "off") return;
+            await projector.regenerate(deps.projectId);
+          },
         }),
+    }),
+    ...(options.storeBackend !== undefined && {
+      storeBackend: options.storeBackend,
     }),
     // A single injected store means "use this for every project". Honest only
     // with one project, which is what every caller passing it has.
@@ -311,12 +468,44 @@ export async function startDaemon(
   const bootstrapped = await bootstrapProject({
     registry,
     runtimes,
+    migrationLog,
     cwd,
     env,
   });
   const defaultProject = bootstrapped.runtime;
 
   const app = Fastify({ logger: options.logger ?? false });
+  app.addHook("onError", async (_request, _reply, error) => {
+    diagnostics.error("http-error", error);
+  });
+  const diagnosticRoutes = (scope: FastifyInstance): void => {
+    scope.get("/diagnostics", async () => ({
+      path: diagnostics.path,
+      available: diagnostics.available(),
+    }));
+    scope.get("/diagnostics/report", async (_request, reply) => {
+      try {
+        const report = diagnostics.report();
+        return reply
+          .type("text/plain; charset=utf-8")
+          .header(
+            "Content-Disposition",
+            'attachment; filename="cuesheet-diagnostics.txt"',
+          )
+          .header("Cache-Control", "no-store")
+          .send(report);
+      } catch {
+        return reply.code(503).send({
+          error:
+            "Local diagnostics unavailable. Check disk space and permissions.",
+        });
+      }
+    });
+  };
+  diagnosticRoutes(app);
+  await app.register(async (scope) => diagnosticRoutes(scope), {
+    prefix: "/api",
+  });
 
   // Files can change while Cuesheet is not running. Regenerating at boot is
   // the cheap reconciliation point that makes the store the source of truth
@@ -326,6 +515,7 @@ export async function startDaemon(
   try {
     await projector.regenerate();
   } catch (error) {
+    diagnostics.error("commons-projection-failed", error);
     app.log.error(
       `Could not regenerate Commons projections: ${errorText(error)}`,
     );
@@ -361,18 +551,38 @@ export async function startDaemon(
 
   await app.register(websocket);
 
+  const terminals = createTerminalManager();
+  const transfers = createTransferService(env);
   const routeDeps: RouteDeps = {
+    terminals,
+    transfers,
+    projectFacts,
+    providers: providerTools(
+      env,
+      prober,
+      options.invalidateProbe ?? (() => {}),
+    ),
+    askModel:
+      options.askModel ??
+      (options.modelRouting ? modelCaller(prober) : undefined),
+    ...(options.updates && { updates: options.updates }),
     standbys,
     prober,
     harnessRoles,
     harnessConfinement,
     knownHarnesses,
+    harnessContext,
     usage,
+    harnessContextFiles: options.harnessContextFiles ?? (() => undefined),
     commons,
+    commonsInbox,
     projector,
+    repoMapper,
+    repoMapErrors,
     env,
     registry,
     runtimes,
+    migrationLog,
   };
 
   registerRoutes(app, routeDeps);
@@ -402,6 +612,22 @@ export async function startDaemon(
     throw error;
   }
 
+  diagnostics.start();
+
+  // The endpoint has to be listening before a CLI health-checks it during
+  // `mcp add`. Registration failures degrade recall rather than taking the
+  // daemon down; the ordinary context-file projections still work.
+  if (options.writeConnectors) {
+    try {
+      await options.writeConnectors([
+        { name: "cuesheet-commons", url: `http://${host}:${boundPort}/mcp` },
+      ]);
+    } catch (error) {
+      diagnostics.error("commons-connector-failed", error);
+      app.log.warn(`Could not register Commons MCP: ${errorText(error)}`);
+    }
+  }
+
   if (writeLockFile) {
     await writeLock(currentLock(boundPort), env);
   }
@@ -423,13 +649,19 @@ export async function startDaemon(
     standbys,
     registry,
     projects: runtimes,
+    diagnostics,
     defaultProject,
     async close() {
       if (closed) return;
       closed = true;
+      // Before anything else: a dev server started from the terminal pane
+      // must not outlive the daemon that started it.
+      terminals.closeAll();
+      transfers.close();
       await runtimes.closeAll();
       await app.close();
       if (writeLockFile) await removeLock(env);
+      diagnostics.close();
     },
   };
 }
@@ -469,10 +701,11 @@ export async function startDaemon(
 async function bootstrapProject(deps: {
   registry: ProjectRegistry;
   runtimes: ProjectRuntimes;
+  migrationLog: MigrationLog;
   cwd: string;
   env: HostEnv;
 }): Promise<BootstrapReport> {
-  const { registry, runtimes, cwd, env } = deps;
+  const { registry, runtimes, migrationLog, cwd, env } = deps;
   const report: BootstrapReport = { runtime: null, notes: [], problems: [] };
 
   const known = await registry.list();
@@ -488,8 +721,10 @@ async function bootstrapProject(deps: {
     // install, not to a folder, and with one project that is unambiguous. With
     // two, the daemon would be picking which one inherits a history that names
     // neither, so it leaves them alone rather than attributing them wrongly.
-    if (known.length === 1) await relocateRuns(existing.id, env, report);
-    report.runtime = await runtimes.get(existing.id);
+    if (known.length === 1) {
+      await relocateRuns(existing.id, env, migrationLog, report);
+    }
+    report.runtime = await openDefault(runtimes, existing, report);
     return report;
   }
   // Every known project's folder is gone. Opening a new one on top would be a
@@ -525,6 +760,11 @@ async function bootstrapProject(deps: {
       report.notes.push(
         `Upgraded: moved ${moved.from} to ${moved.to} for project "${project.name}".`,
       );
+      await recordQuietly(migrationLog, {
+        kind: "config-move",
+        project: project.id,
+        ...moved,
+      });
     }
   } catch (error) {
     // Nothing is lost — the config is still where it was — but this project
@@ -536,9 +776,47 @@ async function bootstrapProject(deps: {
     );
   }
 
-  await relocateRuns(project.id, env, report);
-  report.runtime = await runtimes.get(project.id);
+  await relocateRuns(project.id, env, migrationLog, report);
+  report.runtime = await openDefault(runtimes, project, report);
   return report;
+}
+
+/**
+ * Build the project the daemon comes up on — unless its state was written by
+ * a newer build, in which case say so and come up on none.
+ *
+ * A refusal used to propagate out of `startDaemon`, so one project holding a
+ * newer `runs.db` or `cuesheet.toml` stopped the daemon serving *every*
+ * project, and the Desk had nothing to show but a failed start. The refusal is
+ * about that project's files and so is the remedy. The same line Step 33 drew
+ * for a failed migration applies: the daemon boots, `/projects` answers, and
+ * the project's own routes return the refusal (409) until a newer build opens
+ * it. A config that is merely *broken* still stops the boot, as it always has;
+ * that is the operator's typo, and an empty Desk would hide it.
+ */
+async function openDefault(
+  runtimes: ProjectRuntimes,
+  project: Project,
+  report: BootstrapReport,
+): Promise<ProjectRuntime | null> {
+  try {
+    return await runtimes.get(project.id);
+  } catch (error) {
+    if (!isRefusedStateError(error)) throw error;
+    report.problems.push(
+      `Project "${project.name}" was not opened: ${errorText(error)}`,
+    );
+    return null;
+  }
+}
+
+/** Unsupported state or storage selection — refused before history changes. */
+function isRefusedStateError(error: unknown): boolean {
+  return (
+    error instanceof ConfigTooNewError ||
+    error instanceof RunsSchemaTooNewError ||
+    error instanceof RunStoreRequiresSqliteError
+  );
 }
 
 /** What `startDaemon` needs back: the project to serve, and what to log. */
@@ -560,6 +838,7 @@ interface BootstrapReport {
 async function relocateRuns(
   projectId: string,
   env: HostEnv,
+  migrationLog: MigrationLog,
   report: BootstrapReport,
 ): Promise<void> {
   try {
@@ -568,6 +847,11 @@ async function relocateRuns(
       report.notes.push(
         `Upgraded: moved run history from ${moved.from} to ${moved.to}.`,
       );
+      await recordQuietly(migrationLog, {
+        kind: "runs-move",
+        project: projectId,
+        ...moved,
+      });
     }
   } catch (error) {
     report.problems.push(
@@ -577,22 +861,52 @@ async function relocateRuns(
   }
 }
 
+/**
+ * Append to the migration log without letting the log fail a migration that
+ * has already happened. The move is on disk either way; losing the line that
+ * describes it is worth a shrug, and refusing to boot over it is not.
+ */
+async function recordQuietly(
+  log: MigrationLog,
+  entry: Parameters<MigrationLog["record"]>[0],
+): Promise<void> {
+  try {
+    await log.record(entry);
+  } catch {
+    // Deliberately empty; see above.
+  }
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 interface RouteDeps {
+  projectFacts: (id: string) => Promise<Fact[]>;
+  providers: ReturnType<typeof providerTools>;
+  askModel: AskModel | undefined;
+  updates?: UpdateService;
   standbys: StandbyRegistry;
   prober: HarnessProber;
   harnessRoles: HarnessRoles;
   harnessConfinement: HarnessConfinement;
   knownHarnesses: KnownHarnesses;
+  harnessContext: HarnessContext;
   usage: UsageCache;
+  harnessContextFiles: HarnessContextFiles;
   commons: CommonsStore;
+  commonsInbox: CommonsInbox;
   projector: CommonsProjector;
+  repoMapper: RepoMapper;
+  /** Why each project's last projected map failed, by project id. */
+  repoMapErrors: ReadonlyMap<string, string>;
   env: HostEnv;
   registry: ProjectRegistry;
   runtimes: ProjectRuntimes;
+  migrationLog: MigrationLog;
+  /** One for the daemon: the root and `/api` registrations share sessions. */
+  terminals: TerminalManager;
+  transfers: TransferService;
 }
 
 /**
@@ -612,21 +926,51 @@ interface RouteDeps {
  * a phone answering a standby should not have to know which project raised it.
  */
 function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
+  registerUpdateRoutes(app, deps.updates);
   const {
     standbys,
     prober,
     harnessRoles,
     harnessConfinement,
     knownHarnesses,
+    harnessContext,
     usage,
     commons,
+    commonsInbox,
     projector,
+    repoMapper,
+    repoMapErrors,
     env,
     registry,
     runtimes,
   } = deps;
 
+  registerUserProfile(app, env);
+  deps.providers.register(app);
+  registerChatRoutes(
+    app,
+    runtimeFor,
+    prober,
+    knownHarnesses,
+    usage,
+    deps.askModel,
+    deps.providers.layers,
+    deps.projectFacts,
+  );
+  registerGitRoutes(app, runtimeFor, prober, deps.providers.layers);
+  registerUploadRoutes(app, runtimeFor);
+  mountTransferRoutes(app, deps.transfers, runtimeFor);
+  registerTerminalRoutes(app, runtimeFor, deps.terminals);
   app.get("/health", async () => ({ ok: true, version: DAEMON_VERSION }));
+
+  /**
+   * What earlier boots changed on disk, oldest first. Global, like `/health`:
+   * most of it happened to the install before there was a project to scope it
+   * to. Read-only — the log records migrations, it does not drive them.
+   */
+  app.get("/migrations", async () => ({
+    migrations: await deps.migrationLog.read(),
+  }));
 
   /**
    * Plan usage — **global, not per project**, and the exception is worth a
@@ -643,6 +987,51 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
 
   // ── The Commons ───────────────────────────────────────────────────────────
 
+  const mcp = createCommonsMcpHandler({
+    store: commons,
+    capture: captureMemory,
+  });
+
+  app.post("/mcp", async (request, reply) => {
+    // The official transport owns the raw response, including whether it is a
+    // JSON response or an SSE stream. Fastify must not serialize a second one.
+    reply.hijack();
+    try {
+      await mcp.handle(request.raw, reply.raw, request.body);
+    } catch (error) {
+      if (!reply.raw.headersSent) {
+        reply.raw.writeHead(500, { "content-type": "application/json" });
+        reply.raw.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: null,
+            error: { code: -32603, message: errorText(error) },
+          }),
+        );
+      }
+    }
+  });
+  app.get("/mcp", async (_request, reply) =>
+    reply
+      .code(405)
+      .header("allow", "POST")
+      .send({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32000, message: "Method not allowed." },
+      }),
+  );
+  app.delete("/mcp", async (_request, reply) =>
+    reply
+      .code(405)
+      .header("allow", "POST")
+      .send({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32000, message: "Method not allowed." },
+      }),
+  );
+
   /**
    * **Global, like `/usage` and for a related reason.** The store is one
    * repository at `~/.cuesheet/commons`; what varies per project is which
@@ -651,6 +1040,92 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
    */
   app.get("/commons", async () => ({ facts: await commons.list() }));
 
+  /**
+   * Pending captures are global because there is one inbox. Each item carries
+   * its project ids, so the Desk can filter without inventing daemon-side
+   * "current project" state.
+   */
+  app.get("/commons/inbox", async () => ({
+    pending: await commonsInbox.list(),
+  }));
+
+  app.post("/commons/inbox/:id/approve", async (request, reply) => {
+    const pendingId = (request.params as { id: string }).id;
+    if (!isFactId(pendingId)) {
+      return reply.code(400).send({ error: "Malformed pending memory id." });
+    }
+    const edits = objectBody(request.body);
+    if (edits === null) {
+      return reply.code(400).send({ error: "Body must be a JSON object." });
+    }
+
+    try {
+      const approved = await commonsInbox.resolve(pendingId, async (memory) => {
+        const title = stringEdit(edits, "title", memory.title);
+        const text = stringEdit(edits, "body", memory.body, false);
+        const tags = stringArrayEdit(edits, "tags", memory.tags);
+        const projects = stringArrayEdit(edits, "projects", memory.projects);
+        const requestedId = edits["id"];
+        const factId =
+          requestedId === undefined
+            ? (memory.suggestedId ?? slugify(title))
+            : typeof requestedId === "string"
+              ? requestedId
+              : null;
+        if (!isFactId(factId)) {
+          throw new CommonsInboxError(
+            "`id` must be lowercase letters, digits and single hyphens.",
+          );
+        }
+        if ((await commons.get(factId)) !== null) {
+          throw new CommonsConflictError(
+            `A Commons fact named "${factId}" already exists. Edit the id before approving.`,
+          );
+        }
+        const written = await commons.write({
+          id: factId,
+          title,
+          body: text,
+          tags,
+          projects,
+          ...(memory.provenance.station !== undefined && {
+            station: memory.provenance.station,
+          }),
+          ...(memory.provenance.run !== undefined && {
+            run: memory.provenance.run,
+          }),
+          at: memory.provenance.at,
+        });
+        await projector.regenerate();
+        return written;
+      });
+      if (approved === null) {
+        return reply.code(404).send({ error: "No such pending memory." });
+      }
+      return approved;
+    } catch (error) {
+      if (error instanceof CommonsConflictError) {
+        return reply.code(409).send({ error: error.message });
+      }
+      if (error instanceof CommonsInboxError || error instanceof CommonsError) {
+        return reply.code(400).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  app.delete("/commons/inbox/:id", async (request, reply) => {
+    const id = (request.params as { id: string }).id;
+    if (!isFactId(id)) {
+      return reply.code(400).send({ error: "Malformed pending memory id." });
+    }
+    const discarded = await commonsInbox.discard(id);
+    if (discarded === null) {
+      return reply.code(404).send({ error: "No such pending memory." });
+    }
+    return { discarded };
+  });
+
   app.get("/commons/history", async (request) => {
     const limit = parseLimit(
       (request.query as Record<string, unknown>)["limit"],
@@ -658,6 +1133,75 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
     // The whole shape, `reason` included: "history is unavailable" and
     // "nothing has happened yet" are different answers.
     return commons.history(limit);
+  });
+
+  /**
+   * Sync is global for the same reason the Commons itself is global. The
+   * remote lives in the repository's own `.git/config`; putting it in one
+   * project's `cuesheet.toml` would let whichever project loaded last redefine
+   * where every other project's memory is pushed.
+   */
+  app.get("/commons/sync", async (_request, reply) => {
+    try {
+      return await commons.syncStatus();
+    } catch (error) {
+      if (error instanceof CommonsSyncError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  app.put("/commons/sync", async (request, reply) => {
+    const body = objectBody(request.body);
+    if (body === null || typeof body["remote"] !== "string") {
+      return reply.code(400).send({ error: "`remote` is required." });
+    }
+    try {
+      return await commons.configureSync(body["remote"]);
+    } catch (error) {
+      if (error instanceof CommonsSyncError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  app.post("/commons/sync/pull", async (_request, reply) => {
+    try {
+      const result = await commons.pull();
+      if (result.outcome !== "conflict") await projector.regenerate();
+      return result;
+    } catch (error) {
+      if (error instanceof CommonsSyncError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  app.post("/commons/sync/push", async (_request, reply) => {
+    try {
+      return await commons.push();
+    } catch (error) {
+      if (error instanceof CommonsSyncError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
+
+  app.post("/commons/sync/continue", async (_request, reply) => {
+    try {
+      const result = await commons.continueSync();
+      if (result.outcome === "resolved") await projector.regenerate();
+      return result;
+    } catch (error) {
+      if (error instanceof CommonsSyncError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
   });
 
   app.get("/commons/:id", async (request, reply) => {
@@ -814,13 +1358,122 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
       reply.code(400).send({ error: "Malformed project id." });
       return null;
     }
-    const runtime = await runtimes.get(id);
+    let runtime: ProjectRuntime | null;
+    try {
+      runtime = await runtimes.get(id);
+    } catch (error) {
+      // 409: the project exists and the request was fine; its files belong
+      // to a newer build or require SQLite. Other failures remain 500s.
+      if (!isRefusedStateError(error)) throw error;
+      reply.code(409).send({ error: errorText(error) });
+      return null;
+    }
     if (!runtime) {
       reply.code(404).send({ error: "No such project." });
       return null;
     }
     return runtime;
   }
+
+  async function captureMemory(input: MemoryWriteInput): Promise<unknown> {
+    if (!isProjectId(input.project)) {
+      throw new MemoryCaptureError(400, "`project` is not a project id.");
+    }
+    const runtime = await runtimes.get(input.project);
+    if (!runtime) throw new MemoryCaptureError(404, "No such project.");
+    if (!isRunId(input.run)) {
+      throw new MemoryCaptureError(400, "`run` is not a run id.");
+    }
+    if ((await runtime.store.get(input.run)) === null) {
+      throw new MemoryCaptureError(404, "The source run does not exist.");
+    }
+    if (
+      !runtime
+        .config()
+        .config.station.some((candidate) => candidate.id === input.station)
+    ) {
+      throw new MemoryCaptureError(
+        400,
+        `Station "${input.station}" is not configured for this project.`,
+      );
+    }
+
+    const write = {
+      title: input.title,
+      body: input.body,
+      tags: input.tags,
+      projects: [runtime.project.id],
+      station: input.station,
+      run: input.run,
+    };
+    if (runtime.config().config.commons.approval === "auto") {
+      try {
+        const written = await commons.write(write);
+        await projector.regenerate();
+        return { status: "approved", ...written };
+      } catch (error) {
+        if (error instanceof CommonsError) {
+          throw new MemoryCaptureError(400, error.message);
+        }
+        throw error;
+      }
+    }
+
+    const memory = await commonsInbox.capture(write);
+    return { status: "pending", memory };
+  }
+
+  /**
+   * Capture is project-scoped because the policy and the default fact scope
+   * both belong to the project that ran the agent. It is the hook Step 49's
+   * `memory_write` connector will call; keeping it HTTP-first means the Desk,
+   * CLI and any future harness all cross the same approval boundary.
+   */
+  app.post("/projects/:id/commons/captures", async (request, reply) => {
+    const runtime = await runtimeFor(request, reply);
+    if (!runtime) return reply;
+    const body = objectBody(request.body);
+    if (body === null) {
+      return reply.code(400).send({ error: "Body must be a JSON object." });
+    }
+    const title = body["title"];
+    const text = body["body"];
+    const station = body["station"];
+    const run = body["run"];
+    if (typeof title !== "string" || title.trim() === "") {
+      return reply.code(400).send({ error: "`title` is required." });
+    }
+    if (typeof text !== "string") {
+      return reply.code(400).send({ error: "`body` is required." });
+    }
+    if (typeof station !== "string" || station.trim() === "") {
+      return reply.code(400).send({ error: "`station` is required." });
+    }
+    if (typeof run !== "string" || run.trim() === "") {
+      return reply.code(400).send({ error: "`run` is required." });
+    }
+    if (body["tags"] !== undefined && !stringArray(body["tags"])) {
+      return reply.code(400).send({ error: "`tags` must be strings." });
+    }
+    try {
+      const captured = (await captureMemory({
+        title,
+        body: text,
+        tags: stringArray(body["tags"]) ? body["tags"] : [],
+        project: runtime.project.id,
+        station,
+        run,
+      })) as { status: "approved" | "pending" };
+      return reply
+        .code(captured.status === "approved" ? 201 : 202)
+        .send(captured);
+    } catch (error) {
+      if (error instanceof MemoryCaptureError) {
+        return reply.code(error.status).send({ error: error.message });
+      }
+      throw error;
+    }
+  });
 
   // ── Stations, per project ────────────────────────────────────────────────
 
@@ -873,7 +1526,11 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
           .code(400)
           .send({ error: "`workspace` must be a non-empty string." });
       }
-      const problem = await workspaceProblem(workspace, env);
+      const problem = await workspaceProblem(
+        workspace,
+        runtime.project.root,
+        env,
+      );
       if (problem) return reply.code(400).send({ error: problem });
     }
 
@@ -919,6 +1576,31 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
     return { runs };
   });
 
+  // Reading the audit never regenerates context or invokes a vendor CLI.
+  app.get("/projects/:id/context-audit", async (request, reply) => {
+    const runtime = await runtimeFor(request, reply);
+    if (!runtime) return reply;
+    const raw = (request.query as Record<string, unknown>)["runs"];
+    const runs = raw === undefined ? 1 : Number(raw);
+    if (
+      (typeof raw !== "undefined" &&
+        (typeof raw !== "string" || !/^[1-9]\d*$/.test(raw))) ||
+      !Number.isSafeInteger(runs) ||
+      runs < 1 ||
+      runs > 1_000_000
+    ) {
+      return reply
+        .code(400)
+        .send({ error: "runs must be an integer from 1 to 1000000." });
+    }
+    return auditContextLoads({
+      config: runtime.config().config,
+      env,
+      filesOf: deps.harnessContextFiles,
+      runs,
+    });
+  });
+
   /**
    * The ledger — **per project**, which is the mirror image of `/usage` being
    * global and worth one line because they sit next to each other.
@@ -943,6 +1625,28 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
     });
   });
 
+  /**
+   * What this project's always-loaded context costs — Step 62.
+   *
+   * Read-only and computed on request, like the ledger it prices against: the
+   * files are a handful of stats and reads, and an audit cached anywhere is an
+   * audit that says the old number right after somebody trimmed a file to
+   * make it move.
+   */
+  app.get("/projects/:id/context", async (request, reply) => {
+    const runtime = await runtimeFor(request, reply);
+    if (!runtime) return reply;
+    const projectId = runtime.project.id;
+    return auditContext({
+      config: runtime.config(),
+      projectRoot: runtime.project.root,
+      env,
+      harnessContext,
+      memoryFacts: () => deps.projectFacts(projectId),
+      ledger: buildLedger(await runtime.store.list()),
+    });
+  });
+
   app.get("/projects/:id/runs/:runId", async (request, reply) => {
     const runtime = await runtimeFor(request, reply);
     if (!runtime) return reply;
@@ -960,8 +1664,103 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
     // `hasDiff` is enough to decide whether to offer the button; the bytes
     // come from `/runs/:runId/diff` when someone actually asks for them.
     const { diff, ...rest } = stored;
-    const detail: RunDetailResponse = { ...rest, hasDiff: diff !== undefined };
+    const detail: RunDetailResponse = {
+      ...rest,
+      hasDiff: diff !== undefined,
+      hasRewind:
+        stored.run.application === "applied" ||
+        (await runtime.store.getRewind(runId)) !== null,
+    };
     return detail;
+  });
+
+  /**
+   * Undo a run from its record — Step 60.
+   *
+   * Reverse-applies `rewind.patch`, the run's *own* change, never
+   * `diff.patch`: that one is the workspace's whole dirty state when the run
+   * ended, and reversing it would take the operator's uncommitted edits and
+   * every earlier run's work with it. Atomic, and refused with the paths named
+   * when the tree has moved under the patch.
+   *
+   * `{ "dryRun": true }` checks and writes nothing, which is what a client
+   * asks before offering the button.
+   *
+   * Refused while any run in the project is active. A rewind rewrites files,
+   * and doing that under a running agent is two writers in one workspace —
+   * the failure Step 11's one-at-a-time queue exists to prevent.
+   */
+  app.post("/projects/:id/runs/:runId/rewind", async (request, reply) => {
+    const runtime = await runtimeFor(request, reply);
+    if (!runtime) return reply;
+    const runId = (request.params as { runId: string }).runId;
+    if (!isRunId(runId))
+      return reply.code(400).send({ error: "Malformed run id." });
+    const body = request.body;
+    const dryRun =
+      body !== null &&
+      typeof body === "object" &&
+      (body as Record<string, unknown>)["dryRun"] === true;
+
+    const stored = await runtime.store.get(runId);
+    if (!stored) return reply.code(404).send({ error: "No such run." });
+    if (!isTerminalStatus(stored.run.status)) {
+      return reply.code(409).send({
+        error: "That run has not finished. Stop it first, then rewind it.",
+      });
+    }
+    const active = runtime.queue.activeRunId();
+    if (active !== null) {
+      return reply.code(409).send({
+        error: `Run ${active} is in progress in this project. Rewind once it has finished, so nothing writes to the workspace underneath it.`,
+      });
+    }
+
+    const patch =
+      stored.run.application === "applied"
+        ? await runtime.store.getDiff(runId)
+        : await runtime.store.getRewind(runId);
+    if (patch === null) {
+      return reply.code(409).send({
+        error:
+          "That run did not record a change of its own, so there is nothing to reverse. " +
+          "Runs from before rewind existed, runs outside a git repository, and runs " +
+          "whose Stations cannot write record none.",
+      });
+    }
+    // Resolved against the project root, not the daemon's directory. Runs
+    // started since Step 64 record an absolute path, but an older record can
+    // carry a committed `"."` verbatim, and reversing a patch in the daemon's
+    // checkout is the one wrong directory worse than none.
+    const workspace = stored.run.workspace
+      ? resolveUserPath(stored.run.workspace, runtime.project.root, env)
+      : "";
+    if (patch === "" || workspace === "") {
+      return { outcome: "rewound", paths: [], dryRun };
+    }
+
+    const result = await runtime.queue.withWorkspace(() =>
+      rewindPatch({ cwd: workspace, patch, dryRun }),
+    );
+    switch (result.outcome) {
+      case "rewound":
+        return { outcome: "rewound", paths: result.paths, dryRun };
+      case "already-rewound":
+        return reply.code(409).send({
+          outcome: "already-rewound",
+          error:
+            "The workspace already looks the way it did before that run; it has been rewound.",
+          paths: result.paths,
+        });
+      case "conflict":
+        return reply.code(409).send({
+          outcome: "conflict",
+          error: `Nothing was changed: ${result.conflicts.length === 1 ? "this file has" : "these files have"} changed since the run, so its patch no longer reverses cleanly — ${result.conflicts.join(", ")}.`,
+          conflicts: result.conflicts,
+        });
+      case "unavailable":
+        return reply.code(409).send({ error: result.reason });
+    }
   });
 
   /**
@@ -984,6 +1783,41 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
     return reply.type("text/plain; charset=utf-8").send(diff);
   });
 
+  /**
+   * The repo map as it would be projected right now — Step 59.
+   *
+   * Built on request rather than read back out of a context file, so it
+   * answers for a project whose mode is `off` too: an operator deciding
+   * whether to turn the map on wants to see what it would cost first. The
+   * token figure is an estimate and is named as one.
+   */
+  app.get("/projects/:id/repo-map", async (request, reply) => {
+    const runtime = await runtimeFor(request, reply);
+    if (!runtime) return reply;
+    const settings = runtime.config().config.repo_map;
+    try {
+      const rendered = await repoMapper.render(
+        runtime.project.root,
+        settings.max_bytes,
+      );
+      return {
+        mode: settings.mode,
+        maxBytes: settings.max_bytes,
+        text: rendered.text,
+        bytes: utf8Bytes(rendered.text),
+        estimatedTokens: estimateTokens(rendered.text),
+        omitted: rendered.omitted,
+        ...(repoMapErrors.has(runtime.project.id) && {
+          lastError: repoMapErrors.get(runtime.project.id),
+        }),
+      };
+    } catch (error) {
+      return reply.code(503).send({
+        error: `The repo map could not be built: ${errorText(error)}`,
+      });
+    }
+  });
+
   app.post("/projects/:id/runs", async (request, reply) => {
     const runtime = await runtimeFor(request, reply);
     if (!runtime) return reply;
@@ -993,6 +1827,21 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
       return reply.code(400).send({ error: "Body must be a JSON object." });
     }
     const { prompt, cuesheet } = body as Record<string, unknown>;
+    if (deps.askModel) {
+      if (cuesheet !== undefined)
+        return reply.code(410).send({
+          error: "Named workflows are retired. Send the task as a chat prompt.",
+        });
+      const routed = await app.inject({
+        method: "POST",
+        url:
+          "/projects/" + encodeURIComponent(runtime.project.id) + "/chat-turns",
+        payload: { prompt },
+      });
+      if (routed.statusCode !== 202)
+        return reply.code(routed.statusCode).send(routed.json());
+      return reply.code(202).send({ runId: routed.json<{ id: string }>().id });
+    }
     if (typeof prompt !== "string" || prompt.trim() === "") {
       return reply.code(400).send({ error: "`prompt` is required." });
     }
@@ -1007,6 +1856,17 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
       return reply
         .code(404)
         .send({ error: `No cuesheet named "${cuesheet}".` });
+    }
+
+    // **The budget, first.** Cheaper than the usage check below — which may
+    // spawn a CLI per harness — and decided by nothing but the prompt, so a
+    // prompt that could never fit is refused before anything else is asked.
+    const brief = checkBrief(
+      prompt,
+      loaded.config.limits.max_brief_bytes ?? DEFAULT_MAX_BRIEF_BYTES,
+    );
+    if (brief.refused !== undefined) {
+      return reply.code(413).send({ error: brief.refused, brief });
     }
 
     const stationIds = resolveStationIds(loaded, cuesheet);
@@ -1066,8 +1926,11 @@ function registerRoutes(app: FastifyInstance, deps: RouteDeps): void {
     // A warned run still starts. The threshold is a heads-up, not a gate —
     // `block_at` is the gate — so the findings ride along on the acceptance
     // rather than turning into a second request the client has to make.
+    // The estimate rides along so a client can show what was sent, labelled
+    // as an estimate — `brief.estimatedTokens` is never a vendor's count.
     return reply.code(202).send({
       runId: run.id,
+      brief: { bytes: brief.bytes, estimatedTokens: brief.estimatedTokens },
       ...(check.findings.length > 0 && { limits: check.findings }),
     });
   });
@@ -1224,6 +2087,64 @@ function resolveWorkspace(loaded: LoadedConfig, stationIds: string[]): string {
   return loaded.config.station.find((s) => s.workspace)?.workspace ?? "";
 }
 
+class CommonsConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CommonsConflictError";
+  }
+}
+
+class MemoryCaptureError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "MemoryCaptureError";
+  }
+}
+
+function objectBody(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function stringArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every((item) => typeof item === "string")
+  );
+}
+
+function stringEdit(
+  edits: Record<string, unknown>,
+  key: string,
+  fallback: string,
+  nonempty = true,
+): string {
+  const value = edits[key];
+  if (value === undefined) return fallback;
+  if (typeof value !== "string" || (nonempty && value.trim() === "")) {
+    throw new CommonsInboxError(
+      `\`${key}\` must be a${nonempty ? " non-empty" : ""} string.`,
+    );
+  }
+  return value;
+}
+
+function stringArrayEdit(
+  edits: Record<string, unknown>,
+  key: string,
+  fallback: string[],
+): string[] {
+  const value = edits[key];
+  if (value === undefined) return fallback;
+  if (!stringArray(value)) {
+    throw new CommonsInboxError(`\`${key}\` must be strings.`);
+  }
+  return value;
+}
+
 /**
  * Why a workspace path is unusable, or `null` if it is fine.
  *
@@ -1233,9 +2154,13 @@ function resolveWorkspace(loaded: LoadedConfig, stationIds: string[]): string {
  */
 async function workspaceProblem(
   workspace: string,
+  root: string,
   env: HostEnv,
 ): Promise<string | null> {
-  const resolved = resolveUserPath(expandHome(workspace, env), process.cwd());
+  // Against the project root, because that is what the loader will resolve
+  // the saved text against (`resolveStationWorkspaces`). Checking against the
+  // daemon's directory accepted a `.` that would then run somewhere else.
+  const resolved = resolveUserPath(workspace, root, env);
   try {
     const info = await stat(resolved);
     if (!info.isDirectory()) {

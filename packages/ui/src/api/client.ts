@@ -7,20 +7,23 @@
  * a wire shape is a compile error in the Desk rather than a runtime surprise.
  */
 import type {
+  ChatAttachment,
   Confinement,
+  Fact,
   HarnessProbe,
   HarnessUsage,
-  Ledger,
   Limits,
   ListedProject,
+  LocalHardware,
   Project,
-  Role,
   Run,
   RunEvent,
   RunId,
   Station,
+  PendingMemory,
 } from "@cuesheet/core";
 import { apiUrl } from "./base.js";
+import type { TerminalInfo } from "../terminal.js";
 
 export interface StationView {
   station: Station;
@@ -67,30 +70,14 @@ export interface CuesheetView {
   id: string;
   stationIds: string[];
   gates: string[];
+  /** Hook cues, in order. Absent from daemons before Step 61. */
+  hooks?: string[];
 }
 
-/** `GET /runs/:id` — note that the patch is *not* here; see `fetchDiff`. */
 export interface RunDetail {
   run: Run;
   events: RunEvent[];
   hasDiff: boolean;
-}
-
-export interface NewStation {
-  id: string;
-  harness: string;
-  role: Role;
-  model?: string;
-  workspace: string;
-  paths?: string[];
-  deny?: string[];
-}
-
-export interface AddStationResponse {
-  station: Station;
-  sourcePath: string;
-  created: boolean;
-  stations: StationsResponse;
 }
 
 /**
@@ -111,7 +98,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(apiUrl(path), {
     headers: { "content-type": "application/json" },
     ...init,
@@ -206,19 +193,72 @@ export async function fetchUsage(): Promise<UsageResponse> {
   return request("/usage");
 }
 
-/**
- * The ledger — **scoped to a project**, unlike `fetchUsage` directly above.
- *
- * The pair is worth reading together: a plan window belongs to a vendor and is
- * the same wherever you are standing, while *spend* belongs to the work that
- * caused it, and the run store it is computed from is already per project.
- *
- * Fetched on demand rather than polled. It reads every run record in the
- * project, which is cheap today and is exactly the call Step 52's SQLite store
- * exists to keep cheap.
- */
-export async function fetchLedger(projectId: string): Promise<Ledger> {
-  return request(`${scope(projectId)}/ledger`);
+export async function fetchMemoryInbox(): Promise<PendingMemory[]> {
+  const { pending } = await request<{ pending: PendingMemory[] }>(
+    "/commons/inbox",
+  );
+  return pending;
+}
+
+export interface MemoryApproval {
+  id: string;
+  title: string;
+  body: string;
+  tags: string[];
+  projects: string[];
+}
+
+export interface CommonsMutation {
+  fact: Fact;
+  committed: boolean;
+  reason?: string;
+}
+
+export interface CommonsSyncStatus {
+  configured: boolean;
+  remote?: string;
+  branch?: string;
+  merging: boolean;
+  conflicts: string[];
+}
+
+export interface CommonsSyncResult extends CommonsSyncStatus {
+  outcome: "up-to-date" | "pulled" | "pushed" | "conflict" | "resolved";
+}
+
+export async function fetchCommonsSync(): Promise<CommonsSyncStatus> {
+  return request("/commons/sync");
+}
+
+export async function configureCommonsSync(
+  remote: string,
+): Promise<CommonsSyncStatus> {
+  return request("/commons/sync", {
+    method: "PUT",
+    body: JSON.stringify({ remote }),
+  });
+}
+
+export async function runCommonsSync(
+  operation: "pull" | "push" | "continue",
+): Promise<CommonsSyncResult> {
+  return request(`/commons/sync/${operation}`, { method: "POST" });
+}
+
+export async function approveMemory(
+  pendingId: string,
+  edits: MemoryApproval,
+): Promise<CommonsMutation> {
+  return request(`/commons/inbox/${encodeURIComponent(pendingId)}/approve`, {
+    method: "POST",
+    body: JSON.stringify(edits),
+  });
+}
+
+export async function discardMemory(pendingId: string): Promise<void> {
+  await request(`/commons/inbox/${encodeURIComponent(pendingId)}`, {
+    method: "DELETE",
+  });
 }
 
 export async function fetchRuns(
@@ -239,43 +279,74 @@ export async function fetchRun(
   return request(`${scope(projectId)}/runs/${encodeURIComponent(runId)}`);
 }
 
-/**
- * The patch, fetched only when someone opens it.
- *
- * Separate from {@link fetchRun} because a run against a workspace with a
- * large untracked tree writes a `diff.patch` measured in megabytes, and most
- * viewings of a run row never expand it. Returns `null` when the run has none.
- */
-export async function fetchDiff(
-  projectId: string,
-  runId: RunId,
-): Promise<string | null> {
-  const response = await fetch(
-    apiUrl(`${scope(projectId)}/runs/${encodeURIComponent(runId)}/diff`),
-  );
-  if (response.status === 404) return null;
-  if (!response.ok)
-    throw new ApiError(response.status, await errorText(response));
-  return response.text();
+export const fetchChatMemory = (project: string) =>
+  request<{
+    text: string;
+    revision: string;
+    /** Present when nothing is saved yet: what the project already carries. */
+    imported?: { text: string; sources: string[] };
+  }>(scope(project) + "/chat-memory");
+export const saveChatMemory = (
+  project: string,
+  text: string,
+  revision: string,
+) =>
+  request<{ text: string; revision: string }>(scope(project) + "/chat-memory", {
+    method: "PUT",
+    body: JSON.stringify({ text, revision }),
+  });
+export interface ChatHead {
+  id: string;
+  title: string;
+  latest: string;
 }
+export const fetchChats = (project: string) =>
+  request<ChatHead[]>(scope(project) + "/chats");
+export const fetchChatTurns = (project: string, id: string, before?: string) =>
+  request<{ turns: Run[]; before: string | null }>(
+    scope(project) +
+      "/chats/" +
+      encodeURIComponent(id) +
+      "/turns" +
+      (before ? "?before=" + encodeURIComponent(before) : ""),
+  );
+export const fetchHardware = () => request<LocalHardware>("/hardware");
+export const sendChat = (
+  project: string,
+  options: {
+    prompt: string;
+    parent?: string;
+    team?: boolean;
+    review?: boolean;
+    reviewCheck?: string;
+    model?: string;
+    gpuLayers?: number;
+    /** Ids from {@link uploadFile}; the daemon resolves them to paths. */
+    attachments?: string[];
+    /** This one turn runs outside the workspace sandbox. */
+    access?: "full";
+  },
+) =>
+  request<Run>(scope(project) + "/chat-turns", {
+    method: "POST",
+    body: JSON.stringify(options),
+  });
 
-export async function startRun(
-  projectId: string,
-  prompt: string,
-  cuesheet?: string,
-): Promise<RunId> {
-  const { runId } = await request<{ runId: RunId }>(
-    `${scope(projectId)}/runs`,
+/**
+ * One file's raw bytes, not multipart or base64: the daemon reads
+ * `application/octet-stream` for this route only. `headers` replaces the
+ * JSON default in `request` rather than merging with it, which is what
+ * makes this the one call that does not send a JSON content type.
+ */
+export const uploadFile = (project: string, file: File) =>
+  request<Omit<ChatAttachment, "path">>(
+    scope(project) + "/uploads?name=" + encodeURIComponent(file.name),
     {
       method: "POST",
-      body: JSON.stringify({
-        prompt,
-        ...(cuesheet !== undefined && { cuesheet }),
-      }),
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
     },
   );
-  return runId;
-}
 
 export async function stopRun(projectId: string, runId: RunId): Promise<void> {
   await request(`${scope(projectId)}/runs/${encodeURIComponent(runId)}/stop`, {
@@ -293,12 +364,35 @@ export async function answerStandby(
   });
 }
 
-export async function addStation(
-  projectId: string,
-  draft: NewStation,
-): Promise<AddStationResponse> {
-  return request(`${scope(projectId)}/stations`, {
+// ── Terminal ────────────────────────────────────────────────────────────────
+
+const terminalPath = (project: string, id?: string) =>
+  scope(project) + "/terminals" + (id ? "/" + encodeURIComponent(id) : "");
+
+export const listTerminals = (project: string) =>
+  request<{ terminals: TerminalInfo[] }>(terminalPath(project)).then(
+    (r) => r.terminals,
+  );
+export const createTerminal = (project: string) =>
+  request<TerminalInfo>(terminalPath(project), {
     method: "POST",
-    body: JSON.stringify(draft),
+    body: "{}",
   });
+export const runInTerminal = (project: string, id: string, command: string) =>
+  request<TerminalInfo>(terminalPath(project, id) + "/input", {
+    method: "POST",
+    body: JSON.stringify({ command }),
+  });
+export const stopTerminal = (project: string, id: string) =>
+  request<{ stopped: boolean }>(terminalPath(project, id) + "/stop", {
+    method: "POST",
+    body: "{}",
+  });
+/** 204 on success, so not through `request`, which expects a JSON body. */
+export async function closeTerminal(project: string, id: string) {
+  const response = await fetch(apiUrl(terminalPath(project, id)), {
+    method: "DELETE",
+  });
+  if (!response.ok && response.status !== 404)
+    throw new ApiError(response.status, await errorText(response));
 }
