@@ -6,8 +6,9 @@ import { SystemPage } from "./SystemPage.js";
 import { TodayPage } from "./TodayPage.js";
 import { TodoPage } from "./TodoPage.js";
 import { useHub } from "./useHub.js";
+import { WikiPage } from "./WikiPage.js";
 
-const PAGES = ["Today", "To-do", "System"] as const;
+const PAGES = ["Today", "To-do", "Wiki", "System"] as const;
 type Page = (typeof PAGES)[number];
 
 const slug = (page: Page) => page.toLowerCase();
@@ -80,6 +81,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
           </p>
         )}
         {page === "System" && <SystemPage onSignedOut={onSignedOut} />}
+        {page === "Wiki" && <WikiPage />}
         {page === "To-do" && state && (
           <TodoPage state={state} reload={reload} />
         )}
