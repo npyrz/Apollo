@@ -12,7 +12,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @apollo-hub/shared",
+    "build": "npm run build -w @apollo-hub/shared -w @apollo-hub/hub",
     "typecheck": "npm run typecheck --workspaces",
     "lint": "eslint .",
     "format": "prettier --write .",

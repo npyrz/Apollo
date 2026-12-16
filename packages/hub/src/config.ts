@@ -1,0 +1,100 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+import { parse } from "smol-toml";
+import { z } from "zod";
+
+export const DEFAULT_PORT = 7400;
+
+const schema = z.strictObject({
+  hub: z
+    .strictObject({
+      port: z.number().int().min(0).max(65535).default(DEFAULT_PORT),
+      addresses: z
+        .array(
+          z
+            .string()
+            .regex(
+              /^[a-z0-9.-]+(?::\d+)?$/i,
+              'Use a bare name such as "laptop.example.ts.net", without https://.',
+            ),
+        )
+        .default([]),
+    })
+    .prefault({}),
+  wiki: z.strictObject({ folder: z.string().min(1).optional() }).prefault({}),
+});
+
+export interface Config {
+  home: string;
+  port: number;
+  /** Names besides localhost that this hub answers to. Lower case. */
+  addresses: string[];
+  wikiFolder: string;
+}
+
+/** Shown to a person, without a stack trace. */
+export class SetupError extends Error {}
+
+const SAMPLE = `# Settings for Apollo. Restart the hub after a change.
+
+[hub]
+port = ${DEFAULT_PORT}
+
+# The hub listens only on this machine. To reach it from your phone, put a
+# private network in front of it and add the name it gives you here.
+# addresses = ["laptop.example.ts.net"]
+
+[wiki]
+# Where your notes live. The default is the wiki folder next to this file.
+# folder = "~/notes/wiki"
+`;
+
+/** Your data lives here, never in the repo. Tests point APOLLO_HOME elsewhere. */
+export function apolloHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env["APOLLO_HOME"]
+    ? resolve(env["APOLLO_HOME"])
+    : join(homedir(), ".apollo");
+}
+
+/** Reads config.toml, writing a commented one on the first run. */
+export function loadConfig(home: string = apolloHome()): Config {
+  // 0o700: other accounts on the machine have no business in here. Windows
+  // ignores it, and already keeps your user folder to you.
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  const file = join(home, "config.toml");
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    writeFileSync(file, SAMPLE, { flag: "wx" });
+    text = SAMPLE;
+  }
+
+  let raw: unknown;
+  try {
+    raw = parse(text);
+  } catch (e) {
+    throw new SetupError(`Can't read ${file}: ${(e as Error).message}`);
+  }
+  const result = schema.safeParse(raw);
+  if (!result.success) {
+    const lines = result.error.issues.map(
+      (i) => `  ${i.path.join(".") || "file"}: ${i.message}`,
+    );
+    throw new SetupError(`Fix these in ${file}:\n${lines.join("\n")}`);
+  }
+  const { hub, wiki } = result.data;
+  return {
+    home,
+    port: hub.port,
+    addresses: hub.addresses.map((a) => a.toLowerCase()),
+    wikiFolder: wiki.folder ? expand(wiki.folder, home) : join(home, "wiki"),
+  };
+}
+
+function expand(path: string, base: string): string {
+  if (/^~(?=[\\/]|$)/.test(path)) return join(homedir(), path.slice(1));
+  return isAbsolute(path) ? path : resolve(base, path);
+}
