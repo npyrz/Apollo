@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+import { ago, count } from "./words.js";
+
+const NOW = new Date("2026-03-10T15:00:00Z");
+
+it.each([
+  ["2026-03-10T14:59:40Z", "just now"],
+  ["2026-03-10T15:00:05Z", "just now"],
+  ["2026-03-10T14:59:00Z", "1 minute ago"],
+  ["2026-03-10T10:00:00Z", "5 hours ago"],
+  ["2026-03-09T10:00:00Z", "yesterday"],
+  ["2026-03-06T10:00:00Z", "4 days ago"],
+])("says %s was %s", (at, expected) => {
+  expect(ago(at, NOW)).toBe(expected);
+});
+
+it("counts one thing as one thing", () => {
+  expect([count(0, "to-do"), count(1, "to-do"), count(2, "to-do")]).toEqual([
+    "0 to-dos",
+    "1 to-do",
+    "2 to-dos",
+  ]);
+});

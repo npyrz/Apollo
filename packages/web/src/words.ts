@@ -1,0 +1,26 @@
+export const count = (n: number, one: string, many = `${one}s`): string =>
+  `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+/** "just now", "5 minutes ago", "yesterday", then a date. */
+export function ago(iso: string, now: Date = new Date()): string {
+  const minutes = Math.floor((now.getTime() - Date.parse(iso)) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${count(minutes, "minute")} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${count(hours, "hour")} ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "yesterday";
+  return days < 7 ? `${days} days ago` : `on ${shortDate(iso)}`;
+}
+
+export function shortDate(iso: string): string {
+  // A bare date means that day everywhere, not midnight in London.
+  const date = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
+  return date.toLocaleDateString([], {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === new Date().getFullYear()
+      ? {}
+      : { year: "numeric" }),
+  });
+}
