@@ -4,6 +4,8 @@ One place to run your AI workflow: your to-dos, your coding agents, and the note
 
 Apollo is a small web app you host on a computer that stays on, such as an old laptop. You open it from your desktop or phone. It's for one person, and it connects tools you already use instead of replacing them.
 
+![The Today page: an agent's question waiting for an answer, a draft for another agent, today's to-dos, and a list of agents.](docs/today.png)
+
 > **Early days.** Apollo is being built in stages, one branch at a time. The table below says what works today.
 
 ## What works
@@ -14,8 +16,9 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Sign-in, with a list of devices you can sign out | Works |
 | Wiki: short notes your agents read, with a health check | Works |
 | A daily copy of your data, kept for 14 days | Works |
-| T3 Code: see your agents, answer them, start new ones | Next |
-| TV dashboard on a Roku | Planned |
+| T3 Code: see your agents, answer them, start new ones | Works, [not yet used with real answers or starts](docs/PLAN.md#where-things-stand) |
+| Map: choose which agent gets which kind of work | Works |
+| TV dashboard on a Roku | Next |
 | Cloud assistants, through one small public door | Planned |
 | Alexa | Planned |
 
@@ -54,6 +57,30 @@ The hub only listens on its own computer, so nothing else can reach it until you
 
 Don't use `tailscale funnel`. That puts it on the public internet.
 
+## Connect T3 Code
+
+[T3 Code](https://t3.codes) runs your coding agents. A small program called the companion runs next to it, tells the hub what it sees, and carries out what you approve. It connects out to the hub, so that computer needs no open port.
+
+1. In Apollo, open **System**, type a name for the computer and press **Add a computer**.
+2. On that computer, download and build Apollo as above. You don't need `npm start` there.
+3. Save the text Apollo shows you as `~/.apollo/companion.toml`, and change the projects to your own.
+4. Run `npm run companion -- check`. It lists the agents it can see, without contacting the hub.
+5. Run `npm run companion` and leave it running.
+
+Then, in Apollo:
+
+- **An agent has a question.** It shows under "Needs you", usually within 15 seconds. Type an answer there.
+- **You want something done.** Type `ask Recipes: add a print button`. That makes a draft. Choose the kind of work and press **Start**.
+- **That computer is asleep.** The job waits and runs once when it's back. You can cancel it until then.
+
+Two limits come from T3 Code's own command. It doesn't pass on a question's exact wording or choices, so Apollo shows the agent's last message and a link. And agents run with whatever access T3 Code gives them, which Apollo can't narrow.
+
+## Choose who does what
+
+The Map page decides which agent gets which kind of work. It's the file `routes.toml` in your wiki, so your agents can read the same rules. Following it is ordinary code and costs no tokens.
+
+The starter file has Claude Opus for building, Claude Haiku for small chores and Codex for second opinions. Change them on the page, or add your own in the file.
+
 ## Give your agents the wiki
 
 The wiki is a folder of short Markdown pages, based on [Andrej Karpathy's LLM wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f). Agents read a small index, then only the pages they need, so a lookup stays cheap.
@@ -64,7 +91,7 @@ Apollo puts a starter wiki in `~/.apollo/wiki`. Replace the example pages with y
 Notes about my setup are in ~/.apollo/wiki. Read index.md there first, then only the pages you need.
 ```
 
-`npm run wiki:check` finds broken links, long pages, old dates and keys. The Wiki page shows the same list.
+`npm run wiki:check` finds broken links, long pages, old dates and keys. The Map page shows the same list.
 
 ## What stays private
 
@@ -73,9 +100,11 @@ This repo holds the app. Everything of yours is in `~/.apollo`, outside the repo
 | File | Holds |
 |---|---|
 | `config.toml` | Your settings |
-| `apollo.db` | To-dos, devices and history |
+| `apollo.db` | To-dos, devices, jobs, history, and a copy of your agents' status |
 | `backups/` | Daily copies of `apollo.db` |
-| `wiki/` | Your notes |
+| `wiki/` | Your notes, and the Map |
+| `companion.toml` | On a computer with agents: its key and projects |
+| `companion-jobs/` | On a computer with agents: which jobs have run, so none runs twice |
 | `header.jpg` | Optional. A picture for the top of the Today page |
 
 To restore a copy, stop the hub and put one of the backups in place of `apollo.db`. Delete `apollo.db-wal` and `apollo.db-shm` too, if they're there.
