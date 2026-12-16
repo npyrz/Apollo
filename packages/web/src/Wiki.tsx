@@ -4,7 +4,7 @@ import Markdown from "react-markdown";
 import { call, message } from "./api.js";
 import { count, shortDate } from "./words.js";
 
-export function WikiPage() {
+export function Wiki() {
   const [info, setInfo] = useState<WikiInfo | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -57,21 +57,15 @@ export function WikiPage() {
     }
   }, []);
 
-  if (!info)
-    return (
-      <div className="page">
-        <h1>Wiki</h1>
-        {problem && <p className="problem">{problem}</p>}
-      </div>
-    );
+  if (!info) return problem ? <p className="problem">{problem}</p> : null;
 
   const total = info.indexTokens + info.pages.reduce((n, p) => n + p.tokens, 0);
   const page = info.pages.find((p) => p.name === open);
   const rows = hits ?? info.pages.map((p) => ({ ...p, line: p.summary }));
 
   return (
-    <div className="page">
-      <h1>Wiki</h1>
+    <>
+      <h2>Wiki</h2>
       <p className="lead">
         The notes your agents read before they start. They read the index first,
         then only the pages they need.
@@ -169,7 +163,7 @@ export function WikiPage() {
           </section>
         </div>
       </div>
-    </div>
+    </>
   );
 }
 

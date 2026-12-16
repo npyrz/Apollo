@@ -514,6 +514,20 @@ a.btn {
   color: inherit;
   text-decoration: none;
 }
+.routes {
+  max-width: 760px;
+}
+.routes li {
+  display: grid;
+  gap: 6px 20px;
+  align-items: center;
+  padding: 10px 0;
+}
+@media (min-width: 720px) {
+  .routes li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
+  }
+}
 .steps {
   display: grid;
   gap: 10px;

@@ -2,15 +2,15 @@ import type { SessionInfo } from "@apollo-hub/shared";
 import { useCallback, useEffect, useState } from "react";
 import { call, message } from "./api.js";
 import { AgentsPage } from "./AgentsPage.js";
+import { MapPage } from "./MapPage.js";
 import { SignIn } from "./SignIn.js";
 import { SystemPage } from "./SystemPage.js";
 import { TodayPage } from "./TodayPage.js";
 import { TodoPage } from "./TodoPage.js";
 import { useHub } from "./useHub.js";
-import { WikiPage } from "./WikiPage.js";
 import { needCount } from "./words.js";
 
-const PAGES = ["Today", "To-do", "Agents", "Wiki", "System"] as const;
+const PAGES = ["Today", "To-do", "Agents", "Map", "System"] as const;
 type Page = (typeof PAGES)[number];
 
 const slug = (page: Page) => page.toLowerCase();
@@ -94,7 +94,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         {state && page === "Agents" && (
           <AgentsPage state={state} reload={reload} />
         )}
-        {page === "Wiki" && <WikiPage />}
+        {state && page === "Map" && <MapPage state={state} reload={reload} />}
         {state && page === "System" && (
           <SystemPage state={state} reload={reload} onSignedOut={onSignedOut} />
         )}
