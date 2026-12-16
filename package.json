@@ -1,28 +1,25 @@
 {
-  "name": "cuesheet",
-  "version": "0.1.0-alpha",
+  "name": "apollo-hub",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The control room for every AI that writes your code.",
+  "description": "One place for your to-dos, your AI agents and the notes they share.",
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "workspaces": [
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build -w @cuesheet/core -w @cuesheet/harness -w @cuesheet/daemon -w @cuesheet/cli -w @cuesheet/ui -w @cuesheet/desktop",
-    "clean": "npm run clean --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "vitest run",
-    "test:watch": "vitest",
+    "build": "npm run build -w @apollo-hub/shared",
+    "typecheck": "npm run typecheck --workspaces",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "version:set": "node scripts/set-version.mjs",
-    "update:check": "node scripts/update.mjs --check",
-    "update": "node scripts/update.mjs"
+    "test": "vitest run",
+    "check:private": "node scripts/check-private.mjs",
+    "check": "npm run build && npm run typecheck && npm run lint && npm run format:check && npm test && npm run check:private"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

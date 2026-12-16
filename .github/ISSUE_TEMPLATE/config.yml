@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Report a security vulnerability privately
-    url: https://github.com/npyrz/Cuesheet/security/advisories/new
-    about: Send vulnerabilities to maintainers without publishing exploit details.
+  - name: Report a security problem privately
+    url: https://github.com/npyrz/Apollo/security/advisories/new
+    about: Please don't post vulnerabilities in a public issue.
