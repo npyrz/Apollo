@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Backups } from "./backup.js";
 import { loadConfig, SetupError } from "./config.js";
 import { openDb } from "./db.js";
+import { startHub } from "./hub.js";
 import { Todos } from "./todos.js";
 
 let home: string;
@@ -78,4 +79,15 @@ it("won't open data saved by a newer version", () => {
   db.exec("PRAGMA user_version = 999");
   db.close();
   expect(() => openDb(file)).toThrow(/newer version/);
+});
+
+it("says so when the port is taken", async () => {
+  const first = await startHub({ ...loadConfig(home), port: 0 });
+  const port = Number(new URL(first.url).port);
+  const other = mkdtempSync(join(tmpdir(), "apollo-house-"));
+  await expect(startHub({ ...loadConfig(other), port })).rejects.toThrow(
+    /already in use/,
+  );
+  await first.close();
+  rmSync(other, { recursive: true, force: true });
 });

@@ -12,6 +12,14 @@ export interface Todo {
   doneAt: string | null;
 }
 
+/** Everything the main pages show. One request, so a screen can't disagree with itself. */
+export interface HubState {
+  /** Open to-dos, plus the ones finished today. Oldest first. */
+  todos: Todo[];
+  /** True when the owner has put a picture at ~/.apollo/header.jpg. */
+  hasHeader: boolean;
+}
+
 export interface SessionInfo {
   /** False until someone has chosen a password. */
   setUp: boolean;
@@ -56,6 +64,15 @@ export interface HistoryEntry {
   at: string;
   who: string;
   what: string;
+}
+
+export interface SystemInfo {
+  version: string;
+  startedAt: string;
+  dataFolder: string;
+  lastBackupAt: string | null;
+  devices: Device[];
+  history: HistoryEntry[];
 }
 
 /** Sent down /api/events. It says what changed, never the data itself. */

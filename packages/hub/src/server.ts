@@ -1,0 +1,336 @@
+/** Every feature is a route here. The web app has no other way in. */
+import {
+  MAX_TODO_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  readCommand,
+  type HubState,
+  type SessionInfo,
+  type SystemInfo,
+} from "@apollo-hub/shared";
+import fastifyStatic from "@fastify/static";
+import Fastify, {
+  type FastifyError,
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+} from "fastify";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import type { Auth } from "./auth.js";
+import { type SignInResult } from "./auth.js";
+import type { Backups } from "./backup.js";
+import type { Config } from "./config.js";
+import { History } from "./history.js";
+import { Live } from "./live.js";
+import { Todos } from "./todos.js";
+import { VERSION } from "./version.js";
+import type { Wiki } from "./wiki.js";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    sessionId: string | undefined;
+  }
+}
+
+export interface ServerParts {
+  config: Config;
+  db: DatabaseSync;
+  auth: Auth;
+  wiki: Wiki;
+  backups: Backups;
+  /** The built web app. Left out in tests and while developing it. */
+  webFolder?: string | undefined;
+  now?: () => Date;
+}
+
+const COOKIE = "apollo_session";
+/** The only routes that work without signing in. */
+const OPEN = new Set([
+  "/api/health",
+  "/api/session",
+  "/api/setup",
+  "/api/sign-in",
+]);
+
+const todoText = z.string().trim().min(1).max(MAX_TODO_LENGTH);
+const list = z.enum(["today", "later"]);
+const password = z.string().max(200);
+
+export function buildServer(parts: ServerParts): FastifyInstance {
+  const { config, db, auth, wiki, backups } = parts;
+  const now = parts.now ?? (() => new Date());
+  const startedAt = now().toISOString();
+  const todos = new Todos(db, now);
+  const history = new History(db, now);
+  const live = new Live();
+  const headerFile = join(config.home, "header.jpg");
+
+  const app = Fastify({ bodyLimit: 64 * 1024, forceCloseConnections: true });
+  // Browsers let any site post plain text here without asking. JSON they don't.
+  app.removeContentTypeParser("text/plain");
+  app.decorateRequest("sessionId", undefined);
+
+  app.addHook("onRequest", async (request, reply) => {
+    reply.headers({
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "x-frame-options": "DENY",
+      "content-security-policy":
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    });
+
+    // A web page elsewhere can point its own name at 127.0.0.1. Answering only
+    // to names we know stops it from talking to the hub through your browser.
+    const host = (request.headers.host ?? "").toLowerCase();
+    if (!isOurs(host, config.addresses))
+      return reply.code(421).send({
+        error: `Apollo doesn't know the address "${host}". Add it to "addresses" in config.toml and restart the hub.`,
+      });
+
+    const { origin } = request.headers;
+    const changes = request.method !== "GET" && request.method !== "HEAD";
+    if (changes && origin !== undefined && hostOf(origin) !== host)
+      return reply.code(403).send({ error: "That came from another website." });
+
+    // The route that matched, not the address as typed: "/%61pi/state" reaches
+    // the same route as "/api/state", so it has to meet the same check.
+    const route = request.routeOptions.url;
+    if (!route?.startsWith("/api/")) return;
+    reply.header("cache-control", "no-store");
+    request.sessionId = auth.check(readCookie(request));
+    if (!request.sessionId && !OPEN.has(route))
+      return reply.code(401).send({ error: "Sign in first." });
+  });
+
+  app.setErrorHandler((error: FastifyError | z.ZodError, _request, reply) => {
+    if (error instanceof z.ZodError)
+      return reply
+        .code(400)
+        .send({ error: error.issues[0]?.message ?? "That isn't valid." });
+    const code = error.statusCode ?? 500;
+    if (code >= 500) console.error(error);
+    return reply.code(code).send({
+      error: code >= 500 ? "Something went wrong in the hub." : error.message,
+    });
+  });
+
+  app.setNotFoundHandler((_request, reply) =>
+    reply.code(404).send({ error: "There's nothing at that address." }),
+  );
+
+  app.get("/api/health", () => ({ app: "apollo", version: VERSION }));
+
+  // Signing in
+
+  app.get("/api/session", (request): SessionInfo => ({
+    setUp: auth.isSetUp(),
+    signedIn: request.sessionId !== undefined,
+  }));
+
+  const finishSignIn = (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    result: SignInResult,
+    wrong: string,
+  ) => {
+    if (result.ok) {
+      const secure = request.headers["x-forwarded-proto"] === "https";
+      reply.header("set-cookie", cookie(result.token, secure));
+      history.add(deviceName(request), "Signed in");
+      return { ok: true };
+    }
+    if (result.reason === "too-many")
+      return reply
+        .code(429)
+        .send({ error: "Too many tries. Wait 5 minutes, then try again." });
+    if (result.reason === "already-set-up")
+      return reply.code(409).send({ error: "Apollo already has a password." });
+    return reply.code(401).send({ error: wrong });
+  };
+
+  app.post("/api/setup", async (request, reply) => {
+    const body = z
+      .strictObject({
+        code: z.string().max(20),
+        password: password.min(
+          MIN_PASSWORD_LENGTH,
+          `Use at least ${MIN_PASSWORD_LENGTH} characters.`,
+        ),
+      })
+      .parse(request.body);
+    const result = await auth.setUp(
+      body.code,
+      body.password,
+      deviceName(request),
+    );
+    return finishSignIn(
+      request,
+      reply,
+      result,
+      "That isn't the code in the hub's window.",
+    );
+  });
+
+  app.post("/api/sign-in", async (request, reply) => {
+    const body = z.strictObject({ password }).parse(request.body);
+    const result = await auth.signIn(body.password, deviceName(request));
+    return finishSignIn(request, reply, result, "That password isn't right.");
+  });
+
+  app.delete<{ Params: { id: string } }>(
+    "/api/devices/:id",
+    (request, reply) => {
+      const id =
+        request.params.id === "current"
+          ? (request.sessionId ?? "")
+          : request.params.id;
+      if (!auth.signOut(id))
+        return reply.code(404).send({ error: "That device is already gone." });
+      live.closeSession(id);
+      if (id === request.sessionId)
+        reply.header("set-cookie", cookie("", false));
+      return { ok: true };
+    },
+  );
+
+  // Live state
+
+  app.get("/api/state", (): HubState => ({
+    todos: todos.list(),
+    hasHeader: existsSync(headerFile),
+  }));
+
+  app.get("/api/events", (request, reply) => {
+    reply.hijack();
+    live.connect(reply.raw, request.sessionId ?? "");
+  });
+
+  app.get("/api/header.jpg", async (_request, reply) => {
+    if (!existsSync(headerFile)) return reply.callNotFound();
+    return reply.type("image/jpeg").send(await readFile(headerFile));
+  });
+
+  // To-dos
+
+  app.post("/api/command", (request, reply) => {
+    const { text } = z
+      .strictObject({ text: z.string().max(MAX_TODO_LENGTH + 20) })
+      .parse(request.body);
+    const command = readCommand(text);
+    if (command.kind === "empty")
+      return reply.code(400).send({ error: "Type something first." });
+    const todo = todos.add(todoText.parse(command.text), command.list, "you");
+    live.changed();
+    return { todo };
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/todos/:id", (request, reply) => {
+    const change = z
+      .strictObject({
+        text: todoText.optional(),
+        list: list.optional(),
+        done: z.boolean().optional(),
+        deleted: z.boolean().optional(),
+      })
+      .parse(request.body);
+    const todo = todos.change(request.params.id, change);
+    if (!todo)
+      return reply.code(404).send({ error: "That to-do is already gone." });
+    live.changed();
+    return { todo };
+  });
+
+  // Wiki
+
+  app.get("/api/wiki", () => wiki.info());
+
+  app.get<{ Querystring: { q?: string } }>("/api/wiki/search", (request) =>
+    wiki.search(String(request.query.q ?? "").slice(0, 200)),
+  );
+
+  app.get<{ Params: { name: string } }>(
+    "/api/wiki/pages/:name",
+    async (request, reply) => {
+      const text = await wiki.page(request.params.name);
+      if (text === undefined)
+        return reply.code(404).send({ error: "There's no page called that." });
+      return { text };
+    },
+  );
+
+  // System
+
+  app.get("/api/system", (request): SystemInfo => ({
+    version: VERSION,
+    startedAt,
+    dataFolder: config.home,
+    lastBackupAt: backups.lastAt(),
+    devices: auth.devices(request.sessionId),
+    history: history.latest(30),
+  }));
+
+  if (parts.webFolder)
+    void app.register(fastifyStatic, { root: parts.webFolder });
+
+  // Open screens hold their connection forever, so they have to be let go
+  // before the server will finish closing.
+  app.addHook("preClose", async () => live.close());
+
+  return app;
+}
+
+function isOurs(host: string, addresses: readonly string[]): boolean {
+  const name = host.replace(/:\d+$/, "");
+  return (
+    name === "localhost" ||
+    name === "127.0.0.1" ||
+    addresses.includes(host) ||
+    addresses.includes(name)
+  );
+}
+
+function hostOf(origin: string): string | undefined {
+  try {
+    return new URL(origin).host;
+  } catch {
+    return undefined;
+  }
+}
+
+function readCookie(request: FastifyRequest): string | undefined {
+  for (const pair of (request.headers.cookie ?? "").split(";")) {
+    const [name, value] = pair.trim().split("=", 2);
+    if (name === COOKIE) return value;
+  }
+  return undefined;
+}
+
+function cookie(token: string, secure: boolean): string {
+  const age = token ? 400 * 86_400 : 0;
+  return `${COOKIE}=${token}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Strict${secure ? "; Secure" : ""}`;
+}
+
+/** "Chrome on Windows". Enough to recognise a device in a list. */
+export function deviceName(request: FastifyRequest): string {
+  const agent = request.headers["user-agent"] ?? "";
+  const find = (pairs: readonly (readonly [RegExp, string])[]) =>
+    pairs.find(([pattern]) => pattern.test(agent))?.[1];
+  const browser = find([
+    [/Edg\//, "Edge"],
+    [/Firefox\//, "Firefox"],
+    [/Chrome\/|CriOS\//, "Chrome"],
+    [/Safari\//, "Safari"],
+  ]);
+  const system = find([
+    [/iPhone/, "iPhone"],
+    [/iPad/, "iPad"],
+    [/Android/, "Android"],
+    [/Windows/, "Windows"],
+    [/Mac OS X/, "Mac"],
+    [/Linux/, "Linux"],
+  ]);
+  return browser && system ? `${browser} on ${system}` : "Unknown device";
+}
