@@ -12,6 +12,19 @@ export interface Todo {
   doneAt: string | null;
 }
 
+export interface SessionInfo {
+  /** False until someone has chosen a password. */
+  setUp: boolean;
+  signedIn: boolean;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  lastSeenAt: string;
+  current: boolean;
+}
+
 export interface HistoryEntry {
   id: number;
   at: string;
@@ -20,3 +33,4 @@ export interface HistoryEntry {
 }
 
 export const MAX_TODO_LENGTH = 500;
+export const MIN_PASSWORD_LENGTH = 10;
