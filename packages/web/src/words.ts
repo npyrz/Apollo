@@ -30,3 +30,9 @@ export function shortDate(iso: string): string {
 export const projectsOf = (state: HubState): string[] => [
   ...new Set(state.computers.flatMap((c) => c.projects)),
 ];
+
+/** Things that can't move until you do something. Shown on the Today tab. */
+export const needCount = (state: HubState): number =>
+  state.threads.filter((t) => t.status === "waiting").length +
+  state.drafts.length +
+  state.jobs.filter((j) => j.state === "failed").length;
