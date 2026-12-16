@@ -18,6 +18,32 @@ export interface SessionInfo {
   signedIn: boolean;
 }
 
+export interface WikiPage {
+  name: string;
+  title: string;
+  summary: string;
+  tokens: number;
+  updated: string | null;
+}
+
+export interface WikiProblem {
+  file: string;
+  text: string;
+}
+
+export interface WikiInfo {
+  folder: string;
+  indexTokens: number;
+  pages: WikiPage[];
+  problems: WikiProblem[];
+}
+
+export interface WikiHit {
+  name: string;
+  title: string;
+  line: string;
+}
+
 export interface Device {
   id: string;
   name: string;
