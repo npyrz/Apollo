@@ -12,14 +12,11 @@ import {
   type WikiPage,
   type WikiProblem,
 } from "@apollo-hub/shared";
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-
-const run = promisify(execFile);
+import { startRepo } from "./git.js";
 
 export const INDEX_LIMIT = 500;
 export const PAGE_LIMIT = 800;
@@ -51,8 +48,7 @@ export class Wiki {
       const text = await readFile(file, "utf8");
       await writeFile(file, text.replace("YYYY-MM-DD", today), "utf8");
     }
-    // Git is a bonus. Without it the pages still work, they just have no history.
-    await commit(this.folder, "Start the wiki", true);
+    await startRepo(this.folder, "Start the wiki");
     return true;
   }
 
@@ -211,30 +207,4 @@ function plain(markdown: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[*_`]/g, "")
     .replace(/^\s*[-#>]+\s*/, "");
-}
-
-async function commit(
-  folder: string,
-  message: string,
-  first = false,
-): Promise<boolean> {
-  const git = (...args: string[]) =>
-    run("git", ["-C", folder, ...args], { windowsHide: true });
-  try {
-    if (first) await git("init", "--quiet", "--initial-branch=main");
-    await git("add", "--all");
-    await git(
-      "-c",
-      "user.name=Apollo",
-      "-c",
-      "user.email=apollo@localhost",
-      "commit",
-      "--quiet",
-      "-m",
-      message,
-    );
-    return true;
-  } catch {
-    return false;
-  }
 }
