@@ -12,7 +12,7 @@ export function TodoPage({
   return (
     <div className="page">
       <h1>To-do</h1>
-      <CommandBox reload={reload} />
+      <CommandBox state={state} reload={reload} />
       <div className="columns">
         <section>
           <h2>Today</h2>

@@ -38,7 +38,7 @@ export function TodayPage({
         </p>
       </header>
       <div className="page">
-        <CommandBox reload={reload} />
+        <CommandBox state={state} reload={reload} />
         <section>
           <h2>Today</h2>
           <TodoRows

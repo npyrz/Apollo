@@ -1,6 +1,7 @@
 /** Every feature is a route here. The web app has no other way in. */
 import {
   MAX_LAST_MESSAGE,
+  MAX_PROMPT_LENGTH,
   MAX_TODO_LENGTH,
   MIN_PASSWORD_LENGTH,
   readCommand,
@@ -63,6 +64,7 @@ const OPEN = new Set([
 const todoText = z.string().trim().min(1).max(MAX_TODO_LENGTH);
 const list = z.enum(["today", "later"]);
 const password = z.string().max(200);
+const prompt = z.string().trim().min(1).max(MAX_PROMPT_LENGTH);
 const short = z.string().max(300);
 const ok = { ok: true };
 
@@ -270,11 +272,24 @@ export function buildServer(parts: ServerParts): FastifyInstance {
 
   app.post("/api/command", (request, reply) => {
     const { text } = z
-      .strictObject({ text: z.string().max(MAX_TODO_LENGTH + 20) })
+      .strictObject({ text: z.string().max(MAX_PROMPT_LENGTH + 200) })
       .parse(request.body);
-    const command = readCommand(text);
+    const projects = agents.projects();
+    const command = readCommand(text, projects);
     if (command.kind === "empty")
       return reply.code(400).send({ error: "Type something first." });
+    if (command.kind === "unknown-project")
+      return reply.code(400).send({
+        error: `There's no project called "${command.typed}". Try ${projects.join(", ")}.`,
+      });
+    if (command.kind === "ask")
+      return {
+        draft: agents.addDraft(
+          command.project,
+          prompt.parse(command.text),
+          "you",
+        ),
+      };
     const todo = todos.add(todoText.parse(command.text), command.list, "you");
     live.changed();
     return { todo };

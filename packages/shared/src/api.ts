@@ -192,6 +192,8 @@ export interface LiveMessage {
 
 export const MAX_TODO_LENGTH = 500;
 export const MIN_PASSWORD_LENGTH = 10;
+/** An agent's instructions can be long. Still well under the request limit. */
+export const MAX_PROMPT_LENGTH = 20_000;
 export const MAX_LAST_MESSAGE = 1_500;
 
 /**
