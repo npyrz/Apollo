@@ -80,13 +80,15 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
             Can’t reach Apollo. Trying again…
           </p>
         )}
-        {page === "System" && <SystemPage onSignedOut={onSignedOut} />}
-        {page === "Wiki" && <WikiPage />}
-        {page === "To-do" && state && (
+        {state && page === "Today" && (
+          <TodayPage state={state} reload={reload} />
+        )}
+        {state && page === "To-do" && (
           <TodoPage state={state} reload={reload} />
         )}
-        {page === "Today" && state && (
-          <TodayPage state={state} reload={reload} />
+        {page === "Wiki" && <WikiPage />}
+        {state && page === "System" && (
+          <SystemPage state={state} reload={reload} onSignedOut={onSignedOut} />
         )}
       </main>
     </div>
