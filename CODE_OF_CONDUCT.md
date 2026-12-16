@@ -1,6 +1,6 @@
 # Code of conduct
 
-Cuesheet welcomes contributors of different backgrounds, identities and levels
+Apollo welcomes contributors of different backgrounds, identities and levels
 of experience. These expectations apply to issues, pull requests, reviews and
 other spaces maintained for this project, including maintainers' participation.
 

@@ -1,19 +1,10 @@
-## Problem and resulting behavior
+## What changes
 
-<!-- Describe the concrete trigger and change. Link an issue if applicable. -->
+<!-- What was wrong or missing, and what happens now. Link the issue if there is one. -->
 
-## Validation
+## How you checked it
 
-<!-- Give commands and outcomes, the OS(es) exercised, and any actual blockers.
-     Build, typecheck, lint, format:check and test are all required.
-     Include before/after screenshots for visible changes. -->
+<!-- What you ran or clicked, and on which operating system. -->
 
-## Compatibility and documentation
-
-<!-- State any state/config migrations, permissions or sandbox changes, and
-     unverified platform behavior. Update README/PLAN-STEP.MD and Unreleased
-     changelog entries when affected. Do not claim acceptance not yet proved.
-     Harness PRs: link scrubbed captures and contract/abort/role test evidence. -->
-
-- [ ] I reviewed the diff for credentials, private source/prompts and unrelated files.
-- [ ] The relevant docs and changelog describe the resulting behavior.
+- [ ] `npm run check` passes
+- [ ] No keys, machine names, private addresses or personal screenshots

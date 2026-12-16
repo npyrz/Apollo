@@ -1,58 +1,26 @@
 name: Bug report
-description: Report a reproducible Cuesheet problem.
+description: Something doesn't work.
 title: "[Bug]: "
 body:
   - type: markdown
     attributes:
-      value: |
-        For a vulnerability, use the private route in [SECURITY.md](https://github.com/npyrz/Cuesheet/security/policy).
-        Do not attach an entire ~/.cuesheet profile, credentials, private source, or unredacted prompts.
+      value: Remove keys, machine names and private addresses before you post.
   - type: input
     id: version
     attributes:
-      label: Cuesheet version or commit
-      description: Include the release tag or source commit; several older development installers share the same app version.
-      placeholder: "build-… / commit …; installed app or source checkout"
-    validations:
-      required: true
-  - type: input
-    id: environment
-    attributes:
-      label: OS, architecture and client
-      placeholder: "Windows 11 x64, Electron app / macOS arm64, browser / CLI; Node version for source"
-    validations:
-      required: true
-  - type: input
-    id: harness
-    attributes:
-      label: Harness, CLI version, model and role
-      description: Say "not applicable" for problems unrelated to a run.
-      placeholder: "codex, version …, model …, reviewer"
+      label: Commit and operating system
+      placeholder: "a1b2c3d, Windows 11, Node 22.14"
     validations:
       required: true
   - type: textarea
-    id: reproduction
+    id: steps
     attributes:
-      label: Minimal reproduction
-      description: Numbered steps, a disposable example repository/config, and how often the problem occurs.
+      label: What you did
     validations:
       required: true
   - type: textarea
-    id: behavior
+    id: result
     attributes:
-      label: Expected and actual behavior
-      description: Include the error text and whether it affects existing projects, run history, or a fresh setup.
+      label: What happened, and what you expected
     validations:
       required: true
-  - type: textarea
-    id: evidence
-    attributes:
-      label: Sanitized evidence
-      description: Open local diagnostics in the Desk to copy/download a report, or export GET /diagnostics/report. Review it before attaching and add reproduction steps. Relevant command output, small config excerpts and screenshots are also useful; remove tokens, private prompts/source, personal paths and remote credentials. State which checks you ran.
-  - type: checkboxes
-    id: privacy
-    attributes:
-      label: Before submitting
-      options:
-        - label: I checked existing issues and removed sensitive data from this report.
-          required: true
