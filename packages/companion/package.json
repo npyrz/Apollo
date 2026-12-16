@@ -1,0 +1,16 @@
+{
+  "name": "@apollo-hub/companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Runs where your agents run. Tells the hub what it sees and carries out the jobs you approve.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@apollo-hub/shared": "*",
+    "smol-toml": "^1.8.0",
+    "zod": "^4.6.0"
+  }
+}
