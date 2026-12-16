@@ -20,6 +20,28 @@ export interface HubState {
   hasHeader: boolean;
 }
 
+/** Which agent gets which kind of work. Read from the wiki's routes.toml. */
+export interface WorkMap {
+  agents: MapAgent[];
+  work: MapWork[];
+  /** Set when the file can't be read, in words for a person. */
+  problem: string | null;
+}
+
+export interface MapAgent {
+  id: string;
+  name: string;
+  /** Set for an assistant that Apollo can open but not start. */
+  link: string | null;
+}
+
+export interface MapWork {
+  id: string;
+  name: string;
+  note: string | null;
+  agent: string;
+}
+
 export interface SessionInfo {
   /** False until someone has chosen a password. */
   setUp: boolean;
@@ -82,3 +104,9 @@ export interface LiveMessage {
 
 export const MAX_TODO_LENGTH = 500;
 export const MIN_PASSWORD_LENGTH = 10;
+
+/**
+ * What a provider, model or option may look like. These end up on a command
+ * line, so the hub checks them in the Map and the companion checks them again.
+ */
+export const SLUG = /^[A-Za-z0-9][\w.:/@+[\]-]*$/;

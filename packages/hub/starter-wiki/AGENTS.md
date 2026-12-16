@@ -19,6 +19,10 @@ Add something when you learn a fact that will still be true next month and that 
 - Add one line to the end of `log.md`: the date, the page and why.
 - Link to other pages instead of repeating them.
 
+## Where work goes
+
+`routes.toml` says which agent gets which kind of work. Apollo follows it when it starts a thread. Suggest changes to it, but don't make them yourself.
+
 ## Never write
 
 - Passwords, keys or tokens. Say where one is kept instead.
