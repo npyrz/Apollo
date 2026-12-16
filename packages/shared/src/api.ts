@@ -18,6 +18,12 @@ export interface HubState {
   todos: Todo[];
   /** True when the owner has put a picture at ~/.apollo/header.jpg. */
   hasHeader: boolean;
+  computers: Computer[];
+  /** Waiting first, then working, then the rest, newest first in each. */
+  threads: Thread[];
+  drafts: Draft[];
+  /** Work that hasn't happened yet, or that failed. Finished jobs are history. */
+  jobs: Job[];
 }
 
 export type ThreadStatus = "waiting" | "working" | "finished" | "stopped";

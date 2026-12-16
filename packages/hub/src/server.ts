@@ -1,8 +1,10 @@
 /** Every feature is a route here. The web app has no other way in. */
 import {
+  MAX_LAST_MESSAGE,
   MAX_TODO_LENGTH,
   MIN_PASSWORD_LENGTH,
   readCommand,
+  SLUG,
   type HubState,
   type SessionInfo,
   type SystemInfo,
@@ -19,6 +21,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
+import type { Refusal } from "./agents.js";
+import { Agents } from "./agents.js";
 import type { Auth } from "./auth.js";
 import { type SignInResult } from "./auth.js";
 import type { Backups } from "./backup.js";
@@ -32,6 +36,7 @@ import type { Wiki } from "./wiki.js";
 declare module "fastify" {
   interface FastifyRequest {
     sessionId: string | undefined;
+    computerId: string | undefined;
   }
 }
 
@@ -58,6 +63,39 @@ const OPEN = new Set([
 const todoText = z.string().trim().min(1).max(MAX_TODO_LENGTH);
 const list = z.enum(["today", "later"]);
 const password = z.string().max(200);
+const short = z.string().max(300);
+const ok = { ok: true };
+
+const report = z.strictObject({
+  problem: z.string().max(500).nullable(),
+  projects: z.array(z.string().min(1).max(80)).max(50),
+  threads: z
+    .array(
+      z.strictObject({
+        id: z.string().max(200).regex(SLUG),
+        project: z.string().max(80),
+        title: short,
+        // Shown as a link, so nothing but a web address may get through.
+        link: z.url({ protocol: /^https?$/ }).nullable(),
+        agent: z.string().max(80),
+        status: z.enum(["waiting", "working", "finished", "stopped"]),
+        lastMessage: z.string().max(MAX_LAST_MESSAGE).nullable(),
+        canReply: z.boolean(),
+        updatedAt: z.iso.datetime(),
+      }),
+    )
+    .max(300)
+    .nullable(),
+  results: z
+    .array(
+      z.strictObject({
+        id: z.uuid(),
+        ok: z.boolean(),
+        problem: z.string().max(500).nullable(),
+      }),
+    )
+    .max(100),
+});
 
 export function buildServer(parts: ServerParts): FastifyInstance {
   const { config, db, auth, wiki, backups } = parts;
@@ -66,12 +104,14 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   const todos = new Todos(db, now);
   const history = new History(db, now);
   const live = new Live();
+  const agents = new Agents(db, now, history, () => live.changed());
   const headerFile = join(config.home, "header.jpg");
 
   const app = Fastify({ bodyLimit: 64 * 1024, forceCloseConnections: true });
   // Browsers let any site post plain text here without asking. JSON they don't.
   app.removeContentTypeParser("text/plain");
   app.decorateRequest("sessionId", undefined);
+  app.decorateRequest("computerId", undefined);
 
   app.addHook("onRequest", async (request, reply) => {
     reply.headers({
@@ -100,22 +140,34 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     const route = request.routeOptions.url;
     if (!route?.startsWith("/api/")) return;
     reply.header("cache-control", "no-store");
+    // A companion's key opens its own two routes and nothing else, and a
+    // browser's sign-in doesn't open those.
+    if (route.startsWith("/api/companion/")) {
+      request.computerId = agents.checkKey(request.headers.authorization);
+      if (request.computerId) return;
+      return reply.code(401).send({
+        error:
+          "The hub doesn't know this key. Add this computer again on the System page.",
+      });
+    }
     request.sessionId = auth.check(readCookie(request));
     if (!request.sessionId && !OPEN.has(route))
       return reply.code(401).send({ error: "Sign in first." });
   });
 
-  app.setErrorHandler((error: FastifyError | z.ZodError, _request, reply) => {
-    if (error instanceof z.ZodError)
-      return reply
-        .code(400)
-        .send({ error: error.issues[0]?.message ?? "That isn't valid." });
-    const code = error.statusCode ?? 500;
-    if (code >= 500) console.error(error);
-    return reply.code(code).send({
-      error: code >= 500 ? "Something went wrong in the hub." : error.message,
-    });
-  });
+  app.setErrorHandler(
+    (error: FastifyError | Refusal | z.ZodError, _request, reply) => {
+      if (error instanceof z.ZodError)
+        return reply
+          .code(400)
+          .send({ error: error.issues[0]?.message ?? "That isn't valid." });
+      const code = error.statusCode ?? 500;
+      if (code >= 500) console.error(error);
+      return reply.code(code).send({
+        error: code >= 500 ? "Something went wrong in the hub." : error.message,
+      });
+    },
+  );
 
   app.setNotFoundHandler((_request, reply) =>
     reply.code(404).send({ error: "There's nothing at that address." }),
@@ -140,7 +192,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
       const secure = request.headers["x-forwarded-proto"] === "https";
       reply.header("set-cookie", cookie(result.token, secure));
       history.add(deviceName(request), "Signed in");
-      return { ok: true };
+      return ok;
     }
     if (result.reason === "too-many")
       return reply
@@ -192,7 +244,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
       live.closeSession(id);
       if (id === request.sessionId)
         reply.header("set-cookie", cookie("", false));
-      return { ok: true };
+      return ok;
     },
   );
 
@@ -201,6 +253,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   app.get("/api/state", (): HubState => ({
     todos: todos.list(),
     hasHeader: existsSync(headerFile),
+    ...agents.view(),
   }));
 
   app.get("/api/events", (request, reply) => {
@@ -243,6 +296,51 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     return { todo };
   });
 
+  // Agents
+
+  type ById = { Params: { id: string } };
+
+  // Computers
+
+  app.post("/api/computers", (request) => {
+    const { name } = z
+      .strictObject({
+        name: z.string().trim().min(1, "Give it a name.").max(40),
+      })
+      .parse(request.body);
+    const added = agents.addComputer(name);
+    history.add(deviceName(request), `Added the computer ${name}`);
+    return added;
+  });
+
+  app.delete<ById>("/api/computers/:id", (request) => {
+    const name = agents.removeComputer(request.params.id);
+    history.add(deviceName(request), `Removed the computer ${name}`);
+    return ok;
+  });
+
+  app.post("/api/companion/report", { bodyLimit: 1024 * 1024 }, (request) => {
+    agents.report(request.computerId ?? "", report.parse(request.body));
+    return ok;
+  });
+
+  app.get<{ Querystring: { wait?: string } }>(
+    "/api/companion/orders",
+    (request, reply) => {
+      const seconds = Math.min(
+        Math.max(Number(request.query.wait) || 0, 0),
+        30,
+      );
+      const gone = new AbortController();
+      reply.raw.once("close", () => gone.abort());
+      return agents.waitForOrders(
+        request.computerId ?? "",
+        seconds * 1000,
+        gone.signal,
+      );
+    },
+  );
+
   // Wiki
 
   app.get("/api/wiki", () => wiki.info());
@@ -275,9 +373,16 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   if (parts.webFolder)
     void app.register(fastifyStatic, { root: parts.webFolder });
 
+  const watch = setInterval(() => agents.checkOnline(), 10_000);
+  watch.unref();
+
   // Open screens hold their connection forever, so they have to be let go
   // before the server will finish closing.
-  app.addHook("preClose", async () => live.close());
+  app.addHook("preClose", async () => {
+    clearInterval(watch);
+    live.close();
+    agents.close();
+  });
 
   return app;
 }
