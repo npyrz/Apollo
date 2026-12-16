@@ -4,6 +4,6 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["packages/*/src/**/*.test.ts"],
-    passWithNoTests: true,
+    // No `passWithNoTests`: a glob that stops matching should fail, not pass.
   },
 });

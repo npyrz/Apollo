@@ -1,20 +1,19 @@
 node_modules/
 dist/
-release/
-out/
 *.tsbuildinfo
-
-# Local daemon state used during development
-.cuesheet-dev/
-
+*.log
 .DS_Store
 Thumbs.db
-*.log
+
+# Your own setup never belongs in this repo. It lives in ~/.apollo.
+config.toml
+companion.toml
+*.db
+*.db-shm
+*.db-wal
 .env
 .env.*
-!.env.example
 
-.vscode/*
-!.vscode/extensions.json
+.vscode/
 .idea/
 CLAUDE.md
