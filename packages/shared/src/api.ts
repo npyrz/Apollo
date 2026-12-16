@@ -12,4 +12,11 @@ export interface Todo {
   doneAt: string | null;
 }
 
+export interface HistoryEntry {
+  id: number;
+  at: string;
+  who: string;
+  what: string;
+}
+
 export const MAX_TODO_LENGTH = 500;
