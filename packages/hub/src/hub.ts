@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Agents } from "./agents.js";
 import { Auth } from "./auth.js";
 import { Backups } from "./backup.js";
 import { SetupError, type Config } from "./config.js";
@@ -44,7 +45,9 @@ export async function startHub(
   const housekeeping = () => {
     try {
       new Todos(db, now).prune();
-      new History(db, now).prune();
+      const history = new History(db, now);
+      history.prune();
+      new Agents(db, now, history, () => {}).prune();
       backups.runIfDue();
     } catch (e) {
       // A full disk shouldn't take the to-do list down. System shows the date

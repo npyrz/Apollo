@@ -1,3 +1,5 @@
+import type { HubState } from "@apollo-hub/shared";
+
 export const count = (n: number, one: string, many = `${one}s`): string =>
   `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
@@ -24,3 +26,13 @@ export function shortDate(iso: string): string {
       : { year: "numeric" }),
   });
 }
+
+export const projectsOf = (state: HubState): string[] => [
+  ...new Set(state.computers.flatMap((c) => c.projects)),
+];
+
+/** Things that can't move until you do something. Shown on the Today tab. */
+export const needCount = (state: HubState): number =>
+  state.threads.filter((t) => t.status === "waiting").length +
+  state.drafts.length +
+  state.jobs.filter((j) => j.state === "failed").length;

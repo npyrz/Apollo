@@ -1,14 +1,16 @@
 import type { SessionInfo } from "@apollo-hub/shared";
 import { useCallback, useEffect, useState } from "react";
 import { call, message } from "./api.js";
+import { AgentsPage } from "./AgentsPage.js";
+import { MapPage } from "./MapPage.js";
 import { SignIn } from "./SignIn.js";
 import { SystemPage } from "./SystemPage.js";
 import { TodayPage } from "./TodayPage.js";
 import { TodoPage } from "./TodoPage.js";
 import { useHub } from "./useHub.js";
-import { WikiPage } from "./WikiPage.js";
+import { needCount } from "./words.js";
 
-const PAGES = ["Today", "To-do", "Wiki", "System"] as const;
+const PAGES = ["Today", "To-do", "Agents", "Map", "System"] as const;
 type Page = (typeof PAGES)[number];
 
 const slug = (page: Page) => page.toLowerCase();
@@ -71,6 +73,9 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
             aria-current={p === page ? "page" : undefined}
           >
             {p}
+            {p === "Today" && state !== null && needCount(state) > 0 && (
+              <span className="badge">{needCount(state)}</span>
+            )}
           </a>
         ))}
       </nav>
@@ -80,13 +85,18 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
             Can’t reach Apollo. Trying again…
           </p>
         )}
-        {page === "System" && <SystemPage onSignedOut={onSignedOut} />}
-        {page === "Wiki" && <WikiPage />}
-        {page === "To-do" && state && (
+        {state && page === "Today" && (
+          <TodayPage state={state} reload={reload} />
+        )}
+        {state && page === "To-do" && (
           <TodoPage state={state} reload={reload} />
         )}
-        {page === "Today" && state && (
-          <TodayPage state={state} reload={reload} />
+        {state && page === "Agents" && (
+          <AgentsPage state={state} reload={reload} />
+        )}
+        {state && page === "Map" && <MapPage state={state} reload={reload} />}
+        {state && page === "System" && (
+          <SystemPage state={state} reload={reload} onSignedOut={onSignedOut} />
         )}
       </main>
     </div>

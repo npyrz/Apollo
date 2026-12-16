@@ -1,0 +1,47 @@
+# The Map: which agent gets which kind of work.
+# Change it here or on the Map page in Apollo.
+
+# Agents. "provider", "model" and "options" are T3 Code's own names. To see the
+# ones a thread uses, run: t3 thread configure <thread id>
+
+[agents.opus-high]
+name = "Claude Opus, high effort"
+provider = "claudeAgent"
+model = "claude-opus-5-5"
+options = { effort = "high" }
+
+[agents.haiku-low]
+name = "Claude Haiku, low effort"
+provider = "claudeAgent"
+model = "claude-haiku-5-5"
+options = { effort = "low" }
+
+[agents.codex-high]
+name = "Codex, high effort"
+provider = "codex"
+model = "gpt-6.3-astra"
+options = { reasoningEffort = "high" }
+
+# An assistant with its own app. Apollo can open it, but can't start it.
+# [agents.assistant]
+# name = "My assistant"
+# link = "https://example.com"
+
+# Kinds of work. The first one is used unless you pick another.
+
+[[work]]
+id = "build"
+name = "Build or fix code"
+agent = "opus-high"
+
+[[work]]
+id = "small"
+name = "Small edits and chores"
+note = "Saves your plan for harder work"
+agent = "haiku-low"
+
+[[work]]
+id = "review"
+name = "Second opinion"
+note = "Another company's model catches different mistakes"
+agent = "codex-high"

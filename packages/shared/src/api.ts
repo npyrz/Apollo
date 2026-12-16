@@ -18,6 +18,117 @@ export interface HubState {
   todos: Todo[];
   /** True when the owner has put a picture at ~/.apollo/header.jpg. */
   hasHeader: boolean;
+  computers: Computer[];
+  /** Waiting first, then working, then the rest, newest first in each. */
+  threads: Thread[];
+  drafts: Draft[];
+  /** Work that hasn't happened yet, or that failed. Finished jobs are history. */
+  jobs: Job[];
+  map: WorkMap;
+}
+
+export type ThreadStatus = "waiting" | "working" | "finished" | "stopped";
+
+/** One T3 Code thread, as the companion reports it. Never the conversation. */
+export interface ThreadReport {
+  id: string;
+  project: string;
+  title: string;
+  link: string | null;
+  agent: string;
+  status: ThreadStatus;
+  /** The agent's last message. Only sent while it's waiting. */
+  lastMessage: string | null;
+  /** True when it's waiting on one question that a typed reply can answer. */
+  canReply: boolean;
+  updatedAt: string;
+}
+
+export interface Thread extends ThreadReport {
+  computer: string;
+}
+
+export interface Computer {
+  id: string;
+  name: string;
+  online: boolean;
+  lastSeenAt: string | null;
+  /** Why it can't reach its agents, in words for a person. */
+  problem: string | null;
+  projects: string[];
+}
+
+/** Something to ask an agent, waiting for someone to press Start. */
+export interface Draft {
+  id: string;
+  project: string;
+  text: string;
+  from: string;
+  createdAt: string;
+}
+
+export interface Job {
+  id: string;
+  kind: "start" | "answer";
+  /** What it's for, such as "Fix the menu". */
+  title: string;
+  project: string;
+  computer: string;
+  threadId: string | null;
+  /** `queued` can still be cancelled. `sent` has been handed over. */
+  state: "queued" | "sent" | "failed";
+  problem: string | null;
+  createdAt: string;
+}
+
+/** Which agent gets which kind of work. Read from the wiki's routes.toml. */
+export interface WorkMap {
+  agents: MapAgent[];
+  work: MapWork[];
+  /** Set when the file can't be read, in words for a person. */
+  problem: string | null;
+}
+
+export interface MapAgent {
+  id: string;
+  name: string;
+  /** Set for an assistant that Apollo can open but not start. */
+  link: string | null;
+}
+
+export interface MapWork {
+  id: string;
+  name: string;
+  note: string | null;
+  agent: string;
+}
+
+/** What the companion sends after each look at T3 Code. */
+export interface CompanionReport {
+  problem: string | null;
+  projects: string[];
+  /** Null when it couldn't look, which is different from finding none. */
+  threads: ThreadReport[] | null;
+  results: OrderResult[];
+}
+
+/** A job, as handed to the companion. */
+export type Order =
+  | {
+      id: string;
+      kind: "start";
+      project: string;
+      text: string;
+      provider: string;
+      model: string;
+      options: Record<string, string>;
+    }
+  | { id: string; kind: "answer"; threadId: string; text: string };
+
+export interface OrderResult {
+  id: string;
+  ok: boolean;
+  problem: string | null;
 }
 
 export interface SessionInfo {
@@ -82,3 +193,12 @@ export interface LiveMessage {
 
 export const MAX_TODO_LENGTH = 500;
 export const MIN_PASSWORD_LENGTH = 10;
+/** An agent's instructions can be long. Still well under the request limit. */
+export const MAX_PROMPT_LENGTH = 20_000;
+export const MAX_LAST_MESSAGE = 1_500;
+
+/**
+ * What a provider, model or option may look like. These end up on a command
+ * line, so the hub checks them in the Map and the companion checks them again.
+ */
+export const SLUG = /^[A-Za-z0-9][\w.:/@+[\]-]*$/;

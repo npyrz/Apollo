@@ -1,9 +1,19 @@
-import type { SystemInfo } from "@apollo-hub/shared";
+import type { HubState, SystemInfo } from "@apollo-hub/shared";
 import { useCallback, useEffect, useState } from "react";
+import { AddComputer } from "./AddComputer.js";
 import { call, message } from "./api.js";
+import { ComputerRows } from "./ComputerRows.js";
 import { ago } from "./words.js";
 
-export function SystemPage({ onSignedOut }: { onSignedOut: () => void }) {
+export function SystemPage({
+  state,
+  reload,
+  onSignedOut,
+}: {
+  state: HubState;
+  reload: () => Promise<void>;
+  onSignedOut: () => void;
+}) {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [problem, setProblem] = useState("");
 
@@ -28,6 +38,17 @@ export function SystemPage({ onSignedOut }: { onSignedOut: () => void }) {
     else await load();
   };
 
+  const remove = async (id: string, name: string) => {
+    if (!confirm(`Remove ${name}? Its key stops working straight away.`))
+      return;
+    try {
+      await call("DELETE", `/computers/${id}`);
+    } catch (e) {
+      setProblem(message(e));
+    }
+    await Promise.all([reload(), load()]);
+  };
+
   return (
     <div className="page">
       <h1>System</h1>
@@ -39,6 +60,21 @@ export function SystemPage({ onSignedOut }: { onSignedOut: () => void }) {
       {info && (
         <div className="columns">
           <div>
+            <section>
+              <h2>Computers with agents</h2>
+              <ComputerRows
+                computers={state.computers}
+                button={(c) => (
+                  <button
+                    className="btn"
+                    onClick={() => void remove(c.id, c.name)}
+                  >
+                    Remove
+                  </button>
+                )}
+              />
+              <AddComputer reload={reload} />
+            </section>
             <section>
               <h2>This hub</h2>
               <dl className="card facts">
