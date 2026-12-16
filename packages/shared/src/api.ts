@@ -24,6 +24,7 @@ export interface HubState {
   drafts: Draft[];
   /** Work that hasn't happened yet, or that failed. Finished jobs are history. */
   jobs: Job[];
+  map: WorkMap;
 }
 
 export type ThreadStatus = "waiting" | "working" | "finished" | "stopped";

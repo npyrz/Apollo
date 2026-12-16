@@ -30,6 +30,7 @@ import type { Backups } from "./backup.js";
 import type { Config } from "./config.js";
 import { History } from "./history.js";
 import { Live } from "./live.js";
+import { MapError, RouteMap } from "./map.js";
 import { Todos } from "./todos.js";
 import { VERSION } from "./version.js";
 import type { Wiki } from "./wiki.js";
@@ -107,6 +108,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   const history = new History(db, now);
   const live = new Live();
   const agents = new Agents(db, now, history, () => live.changed());
+  const map = new RouteMap(config.wikiFolder);
   const headerFile = join(config.home, "header.jpg");
 
   const app = Fastify({ bodyLimit: 64 * 1024, forceCloseConnections: true });
@@ -158,11 +160,17 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   });
 
   app.setErrorHandler(
-    (error: FastifyError | Refusal | z.ZodError, _request, reply) => {
+    (
+      error: FastifyError | Refusal | MapError | z.ZodError,
+      _request,
+      reply,
+    ) => {
       if (error instanceof z.ZodError)
         return reply
           .code(400)
           .send({ error: error.issues[0]?.message ?? "That isn't valid." });
+      if (error instanceof MapError)
+        return reply.code(409).send({ error: error.message });
       const code = error.statusCode ?? 500;
       if (code >= 500) console.error(error);
       return reply.code(code).send({
@@ -252,10 +260,11 @@ export function buildServer(parts: ServerParts): FastifyInstance {
 
   // Live state
 
-  app.get("/api/state", (): HubState => ({
+  app.get("/api/state", async (): Promise<HubState> => ({
     todos: todos.list(),
     hasHeader: existsSync(headerFile),
     ...agents.view(),
+    map: await map.view(),
   }));
 
   app.get("/api/events", (request, reply) => {
@@ -314,6 +323,47 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   // Agents
 
   type ById = { Params: { id: string } };
+
+  app.post<ById>("/api/drafts/:id/start", async (request) => {
+    const body = z
+      .strictObject({ text: prompt, work: short })
+      .parse(request.body);
+    const agent = await map.agentFor(body.work);
+    agents.startDraft(request.params.id, body.text, agent, deviceName(request));
+    return ok;
+  });
+
+  app.delete<ById>("/api/drafts/:id", (request) => {
+    agents.discardDraft(request.params.id);
+    return ok;
+  });
+
+  app.post<ById>("/api/threads/:id/answer", (request) => {
+    const body = z.strictObject({ text: prompt }).parse(request.body);
+    agents.answer(request.params.id, body.text, deviceName(request));
+    return ok;
+  });
+
+  app.delete<ById>("/api/jobs/:id", (request) => {
+    agents.dropJob(request.params.id);
+    return ok;
+  });
+
+  app.post<ById>("/api/jobs/:id/redraft", (request) => {
+    agents.redraft(request.params.id);
+    return ok;
+  });
+
+  app.put<ById>("/api/map/:id", async (request) => {
+    const body = z.strictObject({ agent: short }).parse(request.body);
+    const name = await map.assign(request.params.id, body.agent);
+    history.add(
+      deviceName(request),
+      `Sent “${request.params.id}” work to ${name}`,
+    );
+    live.changed();
+    return ok;
+  });
 
   // Computers
 
