@@ -12,6 +12,9 @@
     "packages/*"
   ],
   "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning packages/hub/dist/main.js start",
+    "wiki:check": "node --disable-warning=ExperimentalWarning packages/hub/dist/main.js wiki-check",
+    "reset-password": "node --disable-warning=ExperimentalWarning packages/hub/dist/main.js reset-password",
     "build": "npm run build -w @apollo-hub/shared -w @apollo-hub/hub",
     "typecheck": "npm run typecheck --workspaces",
     "lint": "eslint .",
