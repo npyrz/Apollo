@@ -13,6 +13,8 @@ npm run check
 
 `npm run check` runs the build, type check, lint, format check, tests and the private-details check. CI runs the same steps on Windows and Linux.
 
+Commit in small steps that each pass the check. They are easier to review, and to undo.
+
 ## Keep personal details out
 
 This repo is public. Don't commit keys, machine names, private addresses, or screenshots of your own data.

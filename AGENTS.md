@@ -46,6 +46,7 @@ Never write a real machine name, address, home path, email, account, project nam
 
 ## Conventions
 
+- Commit each step as soon as it works and `npm run check` passes, one subject per commit. Never save a whole stage for one commit.
 - Comments say why, not what.
 - Test the parts that can hurt: sign-in, jobs that must run once, the approval step, anything that faces the internet.
 - Tests use a temporary folder and port 0. They never touch the real `~/.apollo`.
