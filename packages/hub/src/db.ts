@@ -39,6 +39,56 @@ const MIGRATIONS = [
     what TEXT NOT NULL
   ) STRICT;
   `,
+  `
+  CREATE TABLE computers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    key_hash TEXT NOT NULL UNIQUE,
+    last_seen_at TEXT,
+    problem TEXT,
+    projects TEXT NOT NULL DEFAULT '[]',
+    last_report TEXT
+  ) STRICT;
+
+  -- A copy of what each companion last said. Safe to lose.
+  CREATE TABLE threads (
+    id TEXT PRIMARY KEY,
+    computer_id TEXT NOT NULL REFERENCES computers (id) ON DELETE CASCADE,
+    project TEXT NOT NULL,
+    title TEXT NOT NULL,
+    link TEXT,
+    agent TEXT NOT NULL,
+    status TEXT NOT NULL,
+    last_message TEXT,
+    can_reply INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE drafts (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    project TEXT NOT NULL,
+    text TEXT NOT NULL,
+    source TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE jobs (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    project TEXT NOT NULL,
+    computer_id TEXT NOT NULL REFERENCES computers (id) ON DELETE CASCADE,
+    thread_id TEXT,
+    payload TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('queued', 'sent', 'done', 'failed')),
+    problem TEXT,
+    created_at TEXT NOT NULL,
+    finished_at TEXT
+  ) STRICT;
+  CREATE INDEX jobs_open ON jobs (computer_id, seq) WHERE state IN ('queued', 'sent');
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {
