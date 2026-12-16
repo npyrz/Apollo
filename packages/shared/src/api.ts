@@ -58,5 +58,10 @@ export interface HistoryEntry {
   what: string;
 }
 
+/** Sent down /api/events. It says what changed, never the data itself. */
+export interface LiveMessage {
+  changed: "state";
+}
+
 export const MAX_TODO_LENGTH = 500;
 export const MIN_PASSWORD_LENGTH = 10;
