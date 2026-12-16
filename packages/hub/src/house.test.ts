@@ -1,10 +1,18 @@
 /** The parts that look after your data: settings, copies and upgrades. */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Backups } from "./backup.js";
 import { loadConfig, SetupError } from "./config.js";
 import { openDb } from "./db.js";
+import { Todos } from "./todos.js";
 
 let home: string;
 beforeEach(() => {
@@ -36,6 +44,31 @@ describe("config.toml", () => {
     write(text);
     expect(() => loadConfig(home)).toThrow(SetupError);
     expect(() => loadConfig(home)).toThrow(message);
+  });
+});
+
+describe("daily copies", () => {
+  it("makes one a day, keeps 14, and they open", () => {
+    const db = openDb(join(home, "apollo.db"));
+    let now = new Date(2026, 2, 1, 12);
+    const todos = new Todos(db, () => now);
+    const backups = new Backups(db, join(home, "backups"), () => now);
+    todos.add("buy milk", "today", "you");
+    expect(backups.lastAt()).toBeNull();
+    expect(backups.runIfDue()).toBe(true);
+    expect(backups.runIfDue()).toBe(false);
+    for (let day = 2; day <= 20; day++) {
+      now = new Date(2026, 2, day, 0, 5);
+      expect(backups.runIfDue()).toBe(true);
+    }
+    db.close();
+
+    const files = readdirSync(join(home, "backups")).sort();
+    expect(files).toHaveLength(14);
+    expect(files[0]).toBe("apollo-2026-03-07.db");
+    const copy = openDb(join(home, "backups", "apollo-2026-03-20.db"));
+    expect(new Todos(copy, () => now).list()[0]?.text).toBe("buy milk");
+    copy.close();
   });
 });
 
