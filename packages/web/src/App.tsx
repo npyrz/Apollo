@@ -3,14 +3,15 @@ import { useCallback, useEffect, useState } from "react";
 import { call, message } from "./api.js";
 import { SignIn } from "./SignIn.js";
 import { SystemPage } from "./SystemPage.js";
+import { TodayPage } from "./TodayPage.js";
 import { useHub } from "./useHub.js";
 
-const PAGES = ["System"] as const;
+const PAGES = ["Today", "System"] as const;
 type Page = (typeof PAGES)[number];
 
 const slug = (page: Page) => page.toLowerCase();
 const readPage = (): Page =>
-  PAGES.find((p) => `#/${slug(p)}` === location.hash) ?? "System";
+  PAGES.find((p) => `#/${slug(p)}` === location.hash) ?? "Today";
 
 export function App() {
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -45,7 +46,7 @@ export function App() {
 }
 
 function Shell({ onSignedOut }: { onSignedOut: () => void }) {
-  const { online } = useHub(onSignedOut);
+  const { state, online, reload } = useHub(onSignedOut);
   const [page, setPage] = useState(readPage);
 
   useEffect(() => {
@@ -78,6 +79,9 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
           </p>
         )}
         {page === "System" && <SystemPage onSignedOut={onSignedOut} />}
+        {page === "Today" && state && (
+          <TodayPage state={state} reload={reload} />
+        )}
       </main>
     </div>
   );
