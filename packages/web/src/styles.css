@@ -27,8 +27,8 @@
   --shade: linear-gradient(
     180deg,
     rgb(18 18 19 / 0.3),
-    rgb(18 18 19 / 0.35) 40%,
-    rgb(18 18 19 / 0.88)
+    rgb(18 18 19 / 0.62) 40%,
+    rgb(18 18 19 / 0.9)
   );
 }
 * {
@@ -182,6 +182,15 @@ code {
 .columns > section + section {
   margin-top: 0;
 }
+.offline {
+  margin: 14px 18px 0;
+  padding: 9px 16px;
+  border: 1px solid rgb(255 125 92 / 0.3);
+  border-radius: 14px;
+  background: #35231f;
+  color: #ffc2b5;
+  font-size: 14px;
+}
 /* Two columns only once they fit beside the navigation. */
 @media (min-width: 900px) {
   .columns {
@@ -240,6 +249,9 @@ code {
     padding: 0 6px;
     font-size: 13px;
   }
+  .offline {
+    margin: 24px 32px 0;
+  }
   .brand {
     display: flex;
     align-items: center;
@@ -267,16 +279,6 @@ code {
 .part {
   font-size: 17px;
   letter-spacing: -0.015em;
-}
-
-.offline {
-  margin: 14px 18px 0;
-  padding: 9px 16px;
-  border: 1px solid rgb(255 125 92 / 0.3);
-  border-radius: 14px;
-  background: #35231f;
-  color: #ffc2b5;
-  font-size: 14px;
 }
 
 .badge {
@@ -308,7 +310,7 @@ code {
   padding: 18px;
   border: 1px solid var(--edge);
   border-radius: 22px;
-  background: center 30% / cover;
+  background: center 30% / cover border-box;
   text-shadow: 0 1px 12px rgb(0 0 0 / 0.5);
 }
 .hero h1 {
