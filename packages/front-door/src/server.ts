@@ -93,8 +93,10 @@ function envelope({ say, listenFor, asking }: Reply) {
   const speech = (text: string) => ({ type: "PlainText", text });
   return {
     version: "1.0",
-    // Amazon hands this back with the next thing said.
-    ...(asking ? { sessionAttributes: { draft: asking.draft } } : {}),
+    // Amazon hands this back with the next thing said. Leaving it out keeps the
+    // old value, so a finished draft has to be cleared, or the next to-do would
+    // be taken for an answer about it.
+    sessionAttributes: { draft: asking?.draft ?? null },
     response: {
       ...(asking ? { directives: [elicit(asking)] } : {}),
       ...(say ? { outputSpeech: speech(say) } : {}),
