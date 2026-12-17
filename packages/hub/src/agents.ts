@@ -28,7 +28,7 @@ import type { History } from "./history.js";
 import type { StartableAgent } from "./map.js";
 
 /** A companion reports every 15 to 30 seconds, so this is at least two missed. */
-const OFFLINE_AFTER_MS = 60_000;
+export const OFFLINE_AFTER_MS = 60_000;
 const KEEP_JOBS_DAYS = 30;
 
 /** Something the person asked for that can't be done. Shown to them as is. */

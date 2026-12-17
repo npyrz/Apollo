@@ -14,6 +14,7 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning packages/hub/dist/main.js start",
     "companion": "node packages/companion/dist/main.js",
+    "tv": "node --disable-warning=ExperimentalWarning packages/hub/dist/tv-main.js",
     "wiki:check": "node --disable-warning=ExperimentalWarning packages/hub/dist/main.js wiki-check",
     "reset-password": "node --disable-warning=ExperimentalWarning packages/hub/dist/main.js reset-password",
     "build": "npm run build -w @apollo-hub/shared -w @apollo-hub/hub -w @apollo-hub/companion -w @apollo-hub/web",
