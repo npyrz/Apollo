@@ -96,6 +96,16 @@ const MIGRATIONS = [
     address TEXT NOT NULL
   ) STRICT;
   `,
+  `
+  CREATE TABLE suggestions (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    text TEXT NOT NULL,
+    source TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (source, text)
+  ) STRICT;
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {

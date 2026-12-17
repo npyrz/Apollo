@@ -469,7 +469,7 @@ export class Agents {
   }
 }
 
-function firstLine(text: string): string {
+export function firstLine(text: string): string {
   const line = text.trim().split("\n", 1)[0] ?? "";
   return line.length > 100 ? `${line.slice(0, 99)}…` : line;
 }

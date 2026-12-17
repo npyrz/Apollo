@@ -27,7 +27,43 @@ it("reads the settings, and answers nobody by default", () => {
     port: 7410,
     skillId: "amzn1.ask.skill.example",
     account: "",
+    mcp: { key: "", host: "", port: 7411, tunnelPort: null },
   });
+});
+
+it("reads what the assistants need, with or without Alexa", () => {
+  const top = `key = "apollo_example"
+mcp_key = "apollo_other"
+mcp_host = "Apollo-Link.example.ts.net"
+tunnel_port = 7412
+`;
+  writeFileSync(file, top);
+  expect(loadConfig(file)).toMatchObject({
+    skillId: null,
+    account: "",
+    mcp: {
+      key: "apollo_other",
+      host: "apollo-link.example.ts.net",
+      port: 7411,
+      tunnelPort: 7412,
+    },
+  });
+  writeFileSync(file, `${top}[alexa]\nskill_id = ""\n`);
+  expect(() => loadConfig(file)).toThrow(/delete the \[alexa\] section/);
+});
+
+it("won't hand the hub's key to Claude, or take half a setting", () => {
+  const bad = (line: string) => () => {
+    writeFileSync(file, `key = "apollo_example"\n${line}\n`);
+    loadConfig(file);
+  };
+  expect(bad('mcp_key = "apollo_example"')).toThrow(/same as `key`/);
+  expect(bad('mcp_key = "hunter2"')).toThrow(/door-key -- mcp-key/);
+  expect(bad('mcp_host = "https://apollo-link.example.ts.net/mcp"')).toThrow(
+    /only the name/,
+  );
+  expect(bad("tunnel_port = 70000")).toThrow(/tunnel_port/);
+  expect(bad("tunnel_prot = 7412")).toThrow(/tunnel_prot/);
 });
 
 it("says how to fix what's wrong", () => {

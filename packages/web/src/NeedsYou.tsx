@@ -3,12 +3,13 @@ import type {
   Draft,
   HubState,
   Job,
+  Suggestion,
   Thread,
   WorkMap,
 } from "@apollo-hub/shared";
 import { useId, useState, type FormEvent } from "react";
 import { call, message } from "./api.js";
-import { needCount } from "./words.js";
+import { needCount, rowsFor } from "./words.js";
 
 interface Shared {
   reload: () => Promise<void>;
@@ -38,6 +39,9 @@ export function NeedsYou({ state, reload }: { state: HubState } & Shared) {
         ))}
       {state.drafts.map((d) => (
         <DraftCard key={d.id} draft={d} map={state.map} reload={reload} />
+      ))}
+      {state.suggestions.map((s) => (
+        <SuggestionCard key={s.id} suggestion={s} reload={reload} />
       ))}
       {state.jobs
         .filter((j) => j.state === "failed")
@@ -185,7 +189,7 @@ function DraftCard({
       </p>
       <textarea
         aria-label="What the agent should do"
-        rows={Math.min(8, Math.max(2, text.split("\n").length))}
+        rows={rowsFor(text)}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
@@ -231,6 +235,40 @@ function DraftCard({
           onClick={() => void act(() => call("DELETE", `/drafts/${draft.id}`))}
         >
           Discard
+        </button>
+      </div>
+      <Problem text={problem} />
+    </article>
+  );
+}
+
+function SuggestionCard({
+  suggestion,
+  reload,
+}: { suggestion: Suggestion } & Shared) {
+  const { act, busy, problem } = useAction(reload);
+  const path = `/suggestions/${suggestion.id}`;
+  return (
+    <article className="card need">
+      <p className="who">
+        <i className="dot need" />
+        {suggestion.from} suggests:
+      </p>
+      <h3>{suggestion.text}</h3>
+      <div className="buttons">
+        <button
+          className="btn primary"
+          disabled={busy}
+          onClick={() => void act(() => call("POST", `${path}/accept`))}
+        >
+          Add to today
+        </button>
+        <button
+          className="btn"
+          disabled={busy}
+          onClick={() => void act(() => call("DELETE", path))}
+        >
+          Dismiss
         </button>
       </div>
       <Problem text={problem} />

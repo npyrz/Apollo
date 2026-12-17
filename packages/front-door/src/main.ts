@@ -2,7 +2,7 @@
 import { appendFileSync, renameSync, statSync } from "node:fs";
 import { loadConfig, SetupError } from "./config.js";
 import { HubClient } from "./hub.js";
-import { buildDoor } from "./server.js";
+import { listeners } from "./listeners.js";
 import { amazonVerify } from "./verify.js";
 
 const MAX_LOG_BYTES = 1_000_000;
@@ -28,18 +28,30 @@ const [configFile, logFile] = process.argv.slice(2);
 const log = logger(logFile);
 try {
   const config = loadConfig(configFile);
-  const app = buildDoor({
-    skillId: config.skillId,
-    account: config.account,
-    verify: amazonVerify(),
-    hub: new HubClient(config.hub, config.key),
-    log,
-  });
-  // Only this machine. A tunnel you choose brings Amazon's requests here.
-  const address = await app.listen({ host: "127.0.0.1", port: config.port });
-  log(`listening on ${address}`);
-  if (!config.account) log("no account is set, so everyone is refused");
-  const stop = () => void app.close();
+  const hub = new HubClient(config.hub, config.key);
+  const open = listeners(config, hub, amazonVerify(), log);
+  for (const { name, app, port } of open) {
+    try {
+      // Only this machine. A tunnel you choose brings their requests here.
+      const address = await app.listen({ host: "127.0.0.1", port });
+      log(`listening on ${address} for ${name}`);
+    } catch (e) {
+      // It quits so that whatever started it can try again. An assistant's port
+      // being taken isn't worth losing Alexa for.
+      if (name === "Alexa") throw e;
+      process.exitCode = 1;
+      log(`couldn't listen for ${name}: ${(e as Error).message}`);
+    }
+  }
+  if (config.skillId !== null && !config.account)
+    log("no account is set, so everyone is refused for Alexa");
+  if (!config.mcp.key)
+    log("no mcp_key is set, so everyone is refused for Claude Duet");
+  else if (!config.mcp.host)
+    log("no mcp_host is set, so Claude Duet can't reach it from outside");
+  const stop = () => {
+    for (const { app } of open) void app.close();
+  };
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
 } catch (e) {

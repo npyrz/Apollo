@@ -31,8 +31,20 @@ export const projectsOf = (state: HubState): string[] => [
   ...new Set(state.computers.flatMap((c) => c.projects)),
 ];
 
+/**
+ * How tall a box shows a prompt. An assistant writes one long line, and you have
+ * to be able to read it before you press Start.
+ */
+export const rowsFor = (text: string): number => {
+  const rows = text
+    .split("\n")
+    .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 55)), 0);
+  return Math.min(12, Math.max(2, rows));
+};
+
 /** Things that can't move until you do something. Shown on the Today tab. */
 export const needCount = (state: HubState): number =>
   state.threads.filter((t) => t.status === "waiting").length +
   state.drafts.length +
+  state.suggestions.length +
   state.jobs.filter((j) => j.state === "failed").length;

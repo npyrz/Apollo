@@ -129,7 +129,7 @@ This is optional, and free. It uses an Alexa skill of your own that only your Am
 
 A prompt waits under "Needs you", where you can fix anything Alexa misheard. Nothing runs until you press **Start**.
 
-Alexa lives in Amazon's cloud, so something has to be reachable from the internet. That's the front door, a separate program that answers only Amazon's signed requests from your account. Its key for the hub can read and add to-dos, list your projects and save a draft. The hub itself stays private.
+Alexa lives in Amazon's cloud, so something has to be reachable from the internet. That's the front door, a separate program. For Alexa it answers only Amazon's signed requests from your account. Its key for the hub can read and add to-dos, list your projects, and save a suggestion or a draft. The hub itself stays private.
 
 1. On the hub's computer, run `npm run door-key`. It makes `~/.apollo/front-door.toml`.
 2. In the [Alexa developer console](https://developer.amazon.com/alexa/console/ask), create a skill: custom model, your own hosting. Use the same Amazon account as your Echo. Under **JSON Editor**, paste [`en-US.json`](packages/front-door/alexa/en-US.json), then build it. Drafts need [T3 Code connected](#connect-t3-code) first. If Alexa mishears a project's name, add it to the `PROJECT` slot type.
@@ -152,6 +152,49 @@ node front-door.mjs front-door.toml front-door.log
 ```
 
 To shut the door at once, run `npm run door-key -- off`. If you turn the skill off and on in the Alexa app, Amazon gives you a new ID, so repeat step 6.
+
+## Connect Claude Duet and Dot
+
+This is optional. Claude Duet and OpenAI's Dot are assistants that run in someone else's cloud. Through the same front door, they can read today's to-dos, suggest new ones, list your projects and draft prompts for your agents.
+
+Nothing they send takes effect by itself. A suggestion waits under "Needs you" until you press **Add to today**, and a draft until you press **Start**. Read a draft first. These assistants also read things like web pages, and words in those can change what they write.
+
+Both have been tried on made-up data, with Claude Pro and ChatGPT Plus. OpenAI's help pages list this for its business plans only, so Dot may stop working on a personal plan.
+
+You need a `front-door.toml`. If you don't have one, run `npm run door-key` on the hub's computer. If you don't use Alexa, delete its `[alexa]` section.
+
+### Claude Duet
+
+Duet comes in at a public address, and has to send a key.
+
+1. Run `npm run door-key -- mcp-key`. It puts a key in `front-door.toml`, as `mcp_key`. If you keep that file somewhere else, add its path to the end.
+2. Build and run the link, as in step 4 of [Connect Alexa](#connect-alexa). Build it again if yours is older, because it used to know only `/alexa`.
+3. Put the link's name in `front-door.toml`, such as `mcp_host = "apollo-link.example.ts.net"`. Then restart the front door.
+4. On Claude's [Connectors page](https://claude.ai/customize/connectors/yours), press **Add**, then **Add custom connector**. Enter that name as `https://apollo-link.example.ts.net/mcp`. Claude sees that it needs a key and asks for one. Paste `mcp_key`, and call the connector Apollo.
+5. Ask Duet "What's on my Apollo list today?"
+
+To shut out only Duet, run `npm run door-key -- mcp-key-off` and restart the front door.
+
+### Dot
+
+ChatGPT has no way to send a key, so Dot doesn't get a public address. OpenAI's [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) calls out from your computer instead.
+
+1. In `front-door.toml`, take the `#` off `tunnel_port = 7412`, or add that line above `[alexa]`. Restart the front door.
+2. On the [OpenAI Platform](https://platform.openai.com/settings/organization/tunnels), under **Settings** and **Tunnels**, create a tunnel and connect it to your ChatGPT workspace.
+3. Under **API keys**, make a **Restricted** key. Give it **Read** and **Use** for **Tunnels**, and nothing else. Save it in a file called `openai.key`.
+4. Download [`tunnel-client` 0.0.23](https://github.com/openai/tunnel-client/releases/tag/v0.0.23), and run it next to that file with your tunnel's ID:
+
+   ```bash
+   tunnel-client run --control-plane.tunnel-id tunnel_REPLACE --control-plane.api-key file:openai.key --mcp.server-url http://127.0.0.1:7412/mcp --mcp.oauth-discovery disabled --health.listen-addr 127.0.0.1:0
+   ```
+
+   Keep `--mcp.oauth-discovery disabled`. Without it, a tunnel that starts before the front door never connects.
+5. In ChatGPT, open **Plugins**, press **Add**, then **Add custom MCP server**. Call it Apollo, choose **Tunnel** and your tunnel, and **No authentication**. That's safe here, because the tunnel can only be used from your own OpenAI account. Press **Create as a plugin**, then **Connect**.
+6. Ask Dot "What's on my Apollo list today?"
+
+Run the tunnel under the same account as the front door, so it can't open your files either. [A whole setup](docs/whole-setup.md#the-tunnel-for-dot-on-windows) shows how to start it with the computer.
+
+`npm run door-key -- off` shuts out Duet, Dot and Alexa at once.
 
 ## Choose who does what
 
@@ -255,7 +298,7 @@ This repo holds the app. Everything of yours is in `~/.apollo`, outside the repo
 | `apollo.db` | To-dos, devices, jobs, history, and a copy of your agents' status |
 | `backups/` | Daily copies of `apollo.db` |
 | `wiki/` | Your notes, and the Map |
-| `front-door.toml` | If you use Alexa: its key, your skill's ID and your account's code |
+| `front-door.toml` | If you use Alexa, Duet or Dot: the front door's key, Claude's key, your skill's ID and your account's code |
 | `companion.toml` | On a computer with agents: its key and projects |
 | `companion-jobs/` | On a computer with agents: which jobs have run, so none runs twice |
 | `header.jpg` | Optional. A picture for the top of the Today page |
@@ -267,14 +310,14 @@ Forgot your password? Stop the hub, run `npm run reset-password`, and start it a
 ## How it fits together
 
 ```text
-   Browser        Phone                        Cloud assistants    Alexa
-      \             /                                 \             /
-       \  your private network                         \  public   /
-        \         /                                     \         /
-  +------v-------v-----------------------------+    +----v-------v----+
-  |  Hub (the computer that's always on)       |<---|  Front door     |
-  |  to-dos, needs-you queue, jobs, history    |    |  2 paths only   |
-  +------+----------------------+--------------+    +-----------------+
+   Browser        Phone                           Claude Duet    Alexa    Dot
+      \             /                                 \           /       |
+       \  your private network                         \ public  /   OpenAI's
+        \         /                                     \       /     tunnel
+  +------v-------v-----------------------------+    +----v-----v----------v---+
+  |  Hub (the computer that's always on)       |<---|  Front door             |
+  |  to-dos, needs-you queue, jobs, history    |    |  2 public paths only    |
+  +------+----------------------+--------------+    +-------------------------+
          |                      ^
          v                      |  your computers connect out to the hub
      TV dashboard        +------+-------------------+

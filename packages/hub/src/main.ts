@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { Auth } from "./auth.js";
 import { loadConfig, SetupError } from "./config.js";
 import { openDb } from "./db.js";
-import { Door } from "./door.js";
+import { Door, setMcpKey } from "./door.js";
 import { startHub } from "./hub.js";
 import { Wiki } from "./wiki.js";
 
@@ -13,10 +13,17 @@ const HELP = `Usage:
   npm run door-key              Make a key for the front door, and cancel the old one
   npm run door-key -- <file>    The same, saved somewhere other than ~/.apollo
   npm run door-key -- off       Cancel the key, which shuts the front door
+  npm run door-key -- mcp-key   Make a key for Claude Duet, and replace the old one
+  npm run door-key -- mcp-key-off
+                                Blank it, which shuts Duet out and nobody else
   npm run reset-password        Forget the password and sign every device out
 `;
 
-async function main(command: string, option?: string): Promise<number> {
+async function main(
+  command: string,
+  option?: string,
+  where?: string,
+): Promise<number> {
   const config = loadConfig();
   switch (command) {
     case "start": {
@@ -45,6 +52,16 @@ async function main(command: string, option?: string): Promise<number> {
       return problems.length === 0 ? 0 : 1;
     }
     case "door-key": {
+      if (option === "mcp-key" || option === "mcp-key-off") {
+        const file = resolve(where ?? join(config.home, "front-door.toml"));
+        setMcpKey(file, option === "mcp-key");
+        console.log(
+          option === "mcp-key"
+            ? `Saved a new mcp_key in ${file}. Restart the front door, then copy it into Claude.`
+            : `Blanked mcp_key in ${file}. Restart the front door to shut Claude Duet out.`,
+        );
+        return 0;
+      }
       const db = openDb(join(config.home, "apollo.db"));
       const file = resolve(option ?? join(config.home, "front-door.toml"));
       try {
@@ -76,7 +93,11 @@ async function main(command: string, option?: string): Promise<number> {
 }
 
 try {
-  process.exitCode = await main(process.argv[2] ?? "start", process.argv[3]);
+  process.exitCode = await main(
+    process.argv[2] ?? "start",
+    process.argv[3],
+    process.argv[4],
+  );
 } catch (e) {
   if (!(e instanceof SetupError)) throw e;
   console.error(e.message);
