@@ -1,9 +1,10 @@
 import type { HubState } from "@apollo-hub/shared";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { AgentRows } from "./AgentRows.js";
 import { CommandBox } from "./CommandBox.js";
 import { NeedsYou } from "./NeedsYou.js";
 import { TodoRows } from "./TodoRows.js";
+import { clock, useNow } from "./useNow.js";
 import { count } from "./words.js";
 
 export function TodayPage({
@@ -73,23 +74,4 @@ function summary(left: number, working: number): string {
   const todos =
     left === 0 ? "Nothing left today" : `${count(left, "to-do")} left`;
   return working === 0 ? todos : `${todos}, ${count(working, "agent")} working`;
-}
-
-function useNow(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
-/** "4:12", in the person's own 12 or 24 hour style but without AM or PM. */
-function clock(now: Date): string {
-  return new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" })
-    .formatToParts(now)
-    .filter((p) => p.type !== "dayPeriod")
-    .map((p) => p.value)
-    .join("")
-    .trim();
 }
