@@ -89,6 +89,13 @@ const MIGRATIONS = [
   ) STRICT;
   CREATE INDEX jobs_open ON jobs (computer_id, seq) WHERE state IN ('queued', 'sent');
   `,
+  `
+  CREATE TABLE vms (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    address TEXT NOT NULL
+  ) STRICT;
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {

@@ -58,6 +58,18 @@ export interface Computer {
   projects: string[];
 }
 
+/** A spare computer looked after with vm-it. Apollo only checks it and links to it. */
+export interface Vm {
+  id: string;
+  name: string;
+  /** Where vm-it's own page opens, such as "http://old-laptop:8420". */
+  address: string;
+  state: VmState;
+}
+
+/** `unchecked` means it has a certificate the hub can't verify. */
+export type VmState = "up" | "setup" | "off" | "other" | "unchecked";
+
 /** Something to ask an agent, waiting for someone to press Start. */
 export interface Draft {
   id: string;

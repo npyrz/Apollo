@@ -3,6 +3,7 @@ import { AgentRows } from "./AgentRows.js";
 import { CommandBox } from "./CommandBox.js";
 import { ComputerRows } from "./ComputerRows.js";
 import { NeedsYou } from "./NeedsYou.js";
+import { VmPanel } from "./Vms.js";
 
 export function AgentsPage({
   state,
@@ -44,6 +45,7 @@ export function AgentsPage({
               <ComputerRows computers={state.computers} />
             </section>
           )}
+          <VmPanel />
           {assistants.length > 0 && (
             <section className="panel">
               <h2>Assistants</h2>
