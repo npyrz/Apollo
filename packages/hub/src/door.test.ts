@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "./db.js";
-import { Door } from "./door.js";
+import { Door, setMcpKey } from "./door.js";
 import { testHub, until, type TestHub } from "./testing.js";
 
 let t: TestHub;
@@ -50,6 +50,32 @@ describe("the front door's key", () => {
     const key = makeKey();
     expect(readFileSync(file, "utf8")).toBe(
       `hub = "http://127.0.0.1:7400"\nkey = "${key}"\n# mine\n`,
+    );
+  });
+
+  it("is left alone when Claude's key changes, wherever that one goes", () => {
+    const mcpKey = () =>
+      /^mcp_key = "(.*)"$/m.exec(readFileSync(file, "utf8"))?.[1];
+    expect(() => setMcpKey(file, true)).toThrow(/npm run door-key/);
+
+    const key = makeKey();
+    expect(mcpKey()).toBe("");
+    setMcpKey(file, true);
+    const first = mcpKey();
+    expect(first).toMatch(/^apollo_.{20,}/);
+    expect(first).not.toBe(key);
+    setMcpKey(file, true);
+    expect(mcpKey()).not.toBe(first);
+    setMcpKey(file, false);
+    expect(mcpKey()).toBe("");
+    expect(readFileSync(file, "utf8")).toContain(`\nkey = "${key}"\n`);
+
+    // A file from before there was one, with the same names used further down.
+    const old = `key = "${key}"\r\n\r\n[alexa]\r\nmcp_key = "mine"\r\nkey = "mine"\r\n`;
+    writeFileSync(file, old);
+    setMcpKey(file, false);
+    expect(readFileSync(file, "utf8")).toBe(
+      `mcp_key = ""\nmcp_host = ""\n${old}`,
     );
   });
 
