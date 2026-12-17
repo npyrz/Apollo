@@ -18,3 +18,7 @@ front-door.toml
 .vscode/
 .idea/
 CLAUDE.md
+
+# The built link.
+packages/front-door/link/link
+packages/front-door/link/*.exe
