@@ -88,7 +88,7 @@ Alexa lives in Amazon's cloud, so something has to be reachable from the interne
 1. On the hub's computer, run `npm run door-key`. It makes `~/.apollo/front-door.toml`.
 2. In the [Alexa developer console](https://developer.amazon.com/alexa/console/ask), create a skill: custom model, your own hosting. Use the same Amazon account as your Echo. Under **JSON Editor**, paste [`en-US.json`](packages/front-door/alexa/en-US.json), then build it.
 3. Copy the skill ID from the **Endpoint** page into `front-door.toml`, and run `npm run front-door`.
-4. Give the front door a public address. Amazon only accepts port 443. The [link](packages/front-door/link/main.go) makes one with Tailscale Funnel and needs [Go](https://go.dev) to build. Its first run writes a Tailscale sign-in address to `funnel.log`. It quits if it isn't connected in 90 seconds, so run it again after signing in:
+4. Give the front door a public address. Amazon only accepts port 443. The [link](packages/front-door/link/main.go) makes one with Tailscale Funnel and needs [Go](https://go.dev) to build. Turn on HTTPS certificates and Funnel for your Tailscale network first. Its first run writes a Tailscale sign-in address to `funnel.log`. It quits if it isn't connected in 90 seconds, so run it again after signing in:
 
    ```bash
    cd packages/front-door/link
@@ -96,7 +96,7 @@ Alexa lives in Amazon's cloud, so something has to be reachable from the interne
    ./link -dir ~/apollo-link
    ```
 
-5. Put that address, ending in `/alexa`, on the **Endpoint** page. Choose the option for a wildcard certificate if the console asks.
+5. Put that address, ending in `/alexa`, on the **Endpoint** page. For the certificate, choose the one from a trusted certificate authority.
 6. Turn on testing for **Development**, and say "Alexa, open Apollo Desk". It's refused, and the front door's window shows a 64-character code. Put that in `account` and restart the front door.
 
 **Run both under an account that can't open your files.** Give that account its own folder holding Node, `packages/front-door/dist/front-door.mjs`, the link and `front-door.toml`. It needs nothing else from this repo:

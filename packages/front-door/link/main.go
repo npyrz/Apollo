@@ -54,7 +54,7 @@ func newHandler(target *url.URL) http.Handler {
 }
 
 func main() {
-	hostname := flag.String("hostname", "apollo-desk", "name of this device on your tailnet")
+	hostname := flag.String("hostname", "apollo-link", "name of this device on your tailnet")
 	dir := flag.String("dir", "", "folder for the node's identity and log (required)")
 	to := flag.String("to", "http://127.0.0.1:7410", "address of the front door")
 	flag.Parse()

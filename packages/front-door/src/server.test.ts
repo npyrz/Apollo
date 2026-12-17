@@ -62,7 +62,8 @@ function ask({
 
 describe("who gets an answer", () => {
   it("is the owner", async () => {
-    const r = await door().post(ask());
+    // Amazon's own content type, character set and all.
+    const r = await door().post(ask(), "application/json;charset=UTF-8");
     expect(r.status).toBe(200);
     expect(r.text).toContain("You have 1 thing for today");
   });
