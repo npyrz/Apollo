@@ -200,6 +200,10 @@ lights besides you in the web app. Turn it off and:
   against `bot.py`'s `/lightinfo` output.
 - **Region errors.** `TUYA_REGION` must name the data centre your cloud
   project lives in, which must match your Smart Life account's region.
+- **The panel is a few seconds behind the strip.** Tuya's cloud reports a
+  change with a lag, and Apollo reads status straight after sending one,
+  so the old colour or brightness can show briefly. Refresh and it
+  settles; the strip itself changed on time.
 - **Apollo answers but the strip doesn't change.** The hub computer must be
   able to reach the internet (Tuya is a cloud, there is no local path), and
   the strip must be online in Smart Life. Try the Smart Life app first.

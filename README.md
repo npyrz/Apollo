@@ -27,7 +27,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Map: choose which agent gets which kind of work | Works |
 | TV dashboard on a Roku | Today and Agents cards verified on a Roku. Arranging the widgets is built, and tried only in a Roku simulator so far |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
-| Lights: a Tuya strip from the System page and by voice | Built, [the default setup is docs/lights.md](docs/lights.md). Tuya signing verified against a real cloud project; switching a real strip from Apollo still to see |
+| Lights: a Tuya strip from the System page and by voice | Works against a real strip: status, colour and brightness changed through Apollo and read back. [Setup is docs/lights.md](docs/lights.md) |
 | Cloud assistants such as Dot and Duet, through the same small public door | Planned |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
