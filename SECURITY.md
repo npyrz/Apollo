@@ -38,7 +38,7 @@ It's early and hasn't had a security audit. These are the limits it's built arou
 - A draft does nothing until you press Start, so read it before you do. Duet and Dot also read things like web pages, and words in those can change what they write.
 - What you say, and what an assistant reads or sends, is kept out of its log. Amazon, Anthropic and OpenAI each keep their own history, which you manage in your account there.
 - Claude's key is in `front-door.toml` and in your Claude account. `npm run door-key -- mcp-key` replaces it and `-- mcp-key-off` removes it, once you restart the front door.
-- It runs on the hub's computer, so run it, the link and the tunnel as an account that can't open your files. If one were broken into, it could still connect to other programs listening on that computer.
+- It runs on the hub's computer, so run it, the link and the tunnel under accounts that can't open your files. If one were broken into, it could still connect to other programs listening on that computer.
 - The tunnel is OpenAI's own program, and needs an OpenAI key. Give that key access to tunnels and nothing else, so a thief couldn't spend your money with it.
 
 **Your agents**

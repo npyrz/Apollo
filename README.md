@@ -27,7 +27,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Map: choose which agent gets which kind of work | Works |
 | TV dashboard on a Roku | Today and Agents cards verified on a Roku. Arranging the widgets is built, and tried only in a Roku simulator so far |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
-| Cloud assistants such as Dot and Duet, through the same small public door | Planned |
+| Claude Duet and OpenAI's Dot: read today's list, suggest to-dos, draft prompts for agents | Works, [suggesting and drafting tried only on made-up data](docs/PLAN.md#where-things-stand) |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
 
@@ -168,7 +168,7 @@ You need a `front-door.toml`. If you don't have one, run `npm run door-key` on t
 Duet comes in at a public address, and has to send a key.
 
 1. Run `npm run door-key -- mcp-key`. It puts a key in `front-door.toml`, as `mcp_key`. If you keep that file somewhere else, add its path to the end.
-2. Build and run the link, as in step 4 of [Connect Alexa](#connect-alexa). Build it again if yours is older, because it used to know only `/alexa`.
+2. Build and run the link, as in step 4 of [Connect Alexa](#connect-alexa). Build it again if yours is older, because it used to know only `/alexa`. If your link's device isn't called `apollo-link`, start it with `-hostname` and that name. Otherwise its address changes, and Alexa can't find it.
 3. Put the link's name in `front-door.toml`, such as `mcp_host = "apollo-link.example.ts.net"`. Then restart the front door.
 4. On Claude's [Connectors page](https://claude.ai/customize/connectors/yours), press **Add**, then **Add custom connector**. Enter that name as `https://apollo-link.example.ts.net/mcp`. Claude sees that it needs a key and asks for one. Paste `mcp_key`, and call the connector Apollo.
 5. Ask Duet "What's on my Apollo list today?"
@@ -192,7 +192,7 @@ ChatGPT has no way to send a key, so Dot doesn't get a public address. OpenAI's 
 5. In ChatGPT, open **Plugins**, press **Add**, then **Add custom MCP server**. Call it Apollo, choose **Tunnel** and your tunnel, and **No authentication**. That's safe here, because the tunnel can only be used from your own OpenAI account. Press **Create as a plugin**, then **Connect**.
 6. Ask Dot "What's on my Apollo list today?"
 
-Run the tunnel under the same account as the front door, so it can't open your files either. [A whole setup](docs/whole-setup.md#the-tunnel-for-dot-on-windows) shows how to start it with the computer.
+Run the tunnel under an account that can't open your files, like the front door. [A whole setup](docs/whole-setup.md#the-tunnel-for-dot-on-windows) shows how to start it with the computer.
 
 `npm run door-key -- off` shuts out Duet, Dot and Alexa at once.
 
