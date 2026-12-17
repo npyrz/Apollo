@@ -9,7 +9,7 @@ import type {
 } from "@apollo-hub/shared";
 import { useId, useState, type FormEvent } from "react";
 import { call, message } from "./api.js";
-import { needCount } from "./words.js";
+import { needCount, rowsFor } from "./words.js";
 
 interface Shared {
   reload: () => Promise<void>;
@@ -189,7 +189,7 @@ function DraftCard({
       </p>
       <textarea
         aria-label="What the agent should do"
-        rows={Math.min(8, Math.max(2, text.split("\n").length))}
+        rows={rowsFor(text)}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
