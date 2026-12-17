@@ -38,6 +38,7 @@ import { History } from "./history.js";
 import { Live } from "./live.js";
 import { MapError, RouteMap } from "./map.js";
 import { Todos } from "./todos.js";
+import { setTvCardsEnabled, tvCardsEnabled } from "./tv-settings.js";
 import { VERSION } from "./version.js";
 import type { Wiki } from "./wiki.js";
 
@@ -494,9 +495,18 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     startedAt,
     dataFolder: config.home,
     lastBackupAt: backups.lastAt(),
+    tvCardsEnabled: tvCardsEnabled(db),
     devices: auth.devices(request.sessionId),
     history: history.latest(30),
   }));
+
+  app.put("/api/system/tv", (request) => {
+    const { enabled } = z
+      .strictObject({ enabled: z.boolean() })
+      .parse(request.body);
+    setTvCardsEnabled(db, enabled);
+    return { enabled };
+  });
 
   if (parts.webFolder)
     void app.register(fastifyStatic, { root: parts.webFolder });

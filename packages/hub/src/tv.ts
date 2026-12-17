@@ -4,6 +4,7 @@ import Fastify from "fastify";
 import { OFFLINE_AFTER_MS } from "./agents.js";
 import { hashToken } from "./auth.js";
 import { Todos } from "./todos.js";
+import { tvCardsEnabled } from "./tv-settings.js";
 
 /** The LAN listener has one route and no ability to write to Apollo's database. */
 export function buildTvServer(
@@ -27,6 +28,8 @@ export function buildTvServer(
       return reply.code(401).send({ error: "Roku access required." });
 
     try {
+      if (!tvCardsEnabled(db))
+        return reply.code(503).send({ error: "Apollo TV cards are off." });
       const current = todos.list().filter((todo) => todo.list === "today");
       const open = current.filter((todo) => todo.doneAt === null);
       const cutoff = new Date(now().getTime() - OFFLINE_AFTER_MS).toISOString();

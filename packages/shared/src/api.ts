@@ -192,6 +192,7 @@ export interface SystemInfo {
   startedAt: string;
   dataFolder: string;
   lastBackupAt: string | null;
+  tvCardsEnabled: boolean;
   devices: Device[];
   history: HistoryEntry[];
 }

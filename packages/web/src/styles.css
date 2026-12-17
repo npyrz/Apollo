@@ -817,7 +817,62 @@ a.btn {
   }
 }
 /* Windows contrast themes drop backgrounds, and with them every state here. */
+.tv-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.tv-switch {
+  flex: none;
+  appearance: none;
+  display: grid;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--quiet);
+  border-radius: 99px;
+  background: var(--field);
+  cursor: pointer;
+}
+
+.tv-switch::before {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--text);
+  content: "";
+}
+
+.tv-switch:checked {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.tv-switch:checked::before {
+  justify-self: end;
+  background: #182422;
+}
+
+.tv-switch:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 @media (forced-colors: active) {
+  .tv-switch {
+    appearance: auto;
+    display: inline-block;
+  }
+
+  .tv-switch::before {
+    content: none;
+  }
   .dot,
   .dashboard-light,
   .dashboard-meter::before {

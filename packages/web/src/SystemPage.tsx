@@ -16,6 +16,7 @@ export function SystemPage({
 }) {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [problem, setProblem] = useState("");
+  const [savingTv, setSavingTv] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -26,6 +27,23 @@ export function SystemPage({
     }
   }, []);
   useEffect(() => void load(), [load]);
+
+  const changeTv = async (enabled: boolean) => {
+    setSavingTv(true);
+    try {
+      const saved = await call<{ enabled: boolean }>("PUT", "/system/tv", {
+        enabled,
+      });
+      setInfo((current) =>
+        current ? { ...current, tvCardsEnabled: saved.enabled } : current,
+      );
+      setProblem("");
+    } catch (error) {
+      setProblem(message(error));
+    } finally {
+      setSavingTv(false);
+    }
+  };
 
   const signOut = async (id: string) => {
     try {
@@ -74,6 +92,28 @@ export function SystemPage({
                 )}
               />
               <AddComputer reload={reload} />
+            </section>
+            <section className="panel">
+              <h2>TV</h2>
+              <label className="tv-setting">
+                <span>
+                  Show to-dos and agents on TV
+                  <small>
+                    Turn off to bring back the Roku dashboard’s news cards.
+                  </small>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label="Show to-dos and agents on TV"
+                  className="tv-switch"
+                  checked={info.tvCardsEnabled}
+                  disabled={savingTv}
+                  onChange={(event) =>
+                    void changeTv(event.currentTarget.checked)
+                  }
+                />
+              </label>
             </section>
             <section className="panel">
               <h2>This hub</h2>

@@ -19,7 +19,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | T3 Code: see your agents, answer them, start new ones | Works, [not yet used with real answers or starts](docs/PLAN.md#where-things-stand) |
 | Map: choose which agent gets which kind of work | Works |
 | Browser dashboard with Apollo tasks, agents, weather and optional CleanYourRoku feeds | Works |
-| TV dashboard on a Roku | Built. On-device verification pending |
+| TV dashboard on a Roku | Today and Agents cards verified on a Roku |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
 | Cloud assistants, through the same small public door | Planned |
 
@@ -187,6 +187,10 @@ Run `npm run tv` alongside the hub. In CleanYourRoku's private `.env`, set
 without the word Bearer. Build and install the zip following the
 [CleanYourRoku dashboard feed guide](https://github.com/npyrz/CleanYourRoku/blob/main/docs/dashboard-feed.md).
 Keep the zip private because it contains the TV key.
+
+In Apollo, open **System** and turn off **Show to-dos and agents on TV** to bring
+back Roku's news cards. Turn it back on to restore Apollo's cards. The Roku
+will update after it polls again.
 
 ## What stays private
 
