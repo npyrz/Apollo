@@ -185,6 +185,17 @@ export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/** A key for a program rather than a person. It's shown or saved once. */
+export function newKey(): string {
+  return `apollo_${randomBytes(32).toString("base64url")}`;
+}
+
+/** The hash of the key in an Authorization header, if there is one. */
+export function bearerHash(header: string | undefined): string | undefined {
+  const key = /^Bearer (apollo_[\w-]+)$/.exec(header ?? "")?.[1];
+  return key && hashToken(key);
+}
+
 function sameText(a: string, b: string): boolean {
   return timingSafeEqual(
     Buffer.from(hashToken(a), "hex"),

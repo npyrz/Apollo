@@ -8,6 +8,7 @@ Thumbs.db
 # Your own setup never belongs in this repo. It lives in ~/.apollo.
 config.toml
 companion.toml
+front-door.toml
 *.db
 *.db-shm
 *.db-wal

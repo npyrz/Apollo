@@ -33,11 +33,11 @@ export class Todos {
       .all(midnight.toISOString()) as unknown as Todo[];
   }
 
-  add(text: string, list: TodoList, from: string): Todo {
-    const id = randomUUID();
+  /** With an `id`, sending the same one again adds nothing. */
+  add(text: string, list: TodoList, from: string, id = randomUUID()): Todo {
     this.db
       .prepare(
-        "INSERT INTO todos (id, text, list, source, created_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO todos (id, text, list, source, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
       )
       .run(id, text, list, from, this.now().toISOString());
     return this.find(id) as Todo;
