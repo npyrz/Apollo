@@ -94,7 +94,10 @@ export function buildTvServer(
         todos: {
           open: open.length,
           done: current.length - open.length,
-          items: open.slice(0, 5).map((todo) => todo.text),
+          // With only the agents on the TV, the words have no business leaving.
+          items: shows("today")
+            ? open.slice(0, 5).map((todo) => todo.text)
+            : [],
         },
         agents,
         ...assistants,
