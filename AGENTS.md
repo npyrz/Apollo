@@ -31,7 +31,7 @@ Never write a real machine name, address, home path, email, account, project nam
 | `packages/front-door` | The only part on the public internet. Answers Alexa. `alexa.ts` holds what it says, `server.ts` who it answers, and `link/` is a small Go program that gives it an address |
 | `packages/web` | The web app. It has no powers of its own, only the hub's API |
 
-`docs/PLAN.md` holds the stages and the rules that don't change. Read the rules before designing a feature.
+`docs/PLAN.md` holds the stages and the rules that don't change. Read the rules before designing a feature. `docs/whole-setup.md` is the guide to running it on several devices. The pictures in `docs/images` are made with a scratch `APOLLO_HOME` and invented data, never a real hub.
 
 ## Rules that are easy to break
 
