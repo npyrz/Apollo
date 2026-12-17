@@ -190,6 +190,10 @@ lights besides you in the web app. Turn it off and:
   free, in chunks of a few months, and usually approved within minutes
   (officially up to 1–2 workdays). Every cloud call is refused until
   then — the Discord bot included — but your keys and signing are fine.
+  If the form asks your developer identity, an individual
+  developer/contributor account is the normal choice for a personal
+  project; Tuya imposes no restriction on individuals using cloud
+  development, and extensions are routinely granted that way.
 - **"Tuya refused… codes tried: …"** Your strip rejected a code. Apollo
   asks each strip which codes it supports, like discord-lights does; if
   yours uses others, the codes in the message are the ones to compare
