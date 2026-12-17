@@ -11,7 +11,9 @@ Apollo works on one computer. This page shows it spread over a house: an old lap
 | Roku TV | Shows today's to-dos and your agents | [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) |
 | Echo | Hears to-dos and drafts prompts | Nothing of yours. The skill runs on the spare laptop |
 
-Everything talks to the hub, and your computers connect out to it. The only part on the public internet is the [front door](../README.md#connect-alexa), and only if you use Alexa.
+[Claude Duet and OpenAI's Dot](../README.md#connect-claude-duet-and-dot) can read today's list and suggest things too. They run in the cloud, so they need nothing from you but the front door.
+
+Everything talks to the hub, and your computers connect out to it. The only part on the public internet is the front door, and only if you use Alexa or Duet. Dot comes in through a tunnel that OpenAI runs.
 
 ## When something is off
 
@@ -19,7 +21,7 @@ Everything talks to the hub, and your computers connect out to it. The only part
 |---|---|
 | Your main computer | Everything else. An agent starts on another computer that has the same project |
 | Every computer with agents | To-dos, the wiki, the TV and Alexa. A prompt you start waits, then runs once when its computer is back |
-| The spare laptop | Agents you've already started, in T3 Code itself. Apollo, Alexa and the TV's to-dos wait for it |
+| The spare laptop | Agents you've already started, in T3 Code itself. Apollo, Alexa, Duet, Dot and the TV's to-dos can't do anything until it's back |
 
 A job is given to one computer when you press Start. If that computer falls asleep first, the job waits for it and doesn't move to another. You can cancel it and ask again.
 
@@ -77,6 +79,38 @@ Register-ScheduledTask 'Apollo Hub' `
   -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
 ```
+
+### The tunnel for Dot, on Windows
+
+Only if you [connected Dot](../README.md#dot). The tunnel goes next to the front door: in the same folder, under the same account that can't open your files.
+
+Download [`tunnel-client-v0.0.23-windows-amd64.zip`](https://github.com/openai/tunnel-client/releases/download/v0.0.23/tunnel-client-v0.0.23-windows-amd64.zip). Check that it's the copy Apollo was tried with:
+
+```powershell
+(Get-FileHash tunnel-client-v0.0.23-windows-amd64.zip).Hash -eq '9a6916c05318ec1eca4caeb2b1706e6f888560476633784aa93b887519bc5e36'
+```
+
+If that says `True`, put `tunnel-client.exe` in the folder, with `openai.key`. Then, in a PowerShell opened with **Run as administrator**, change the first three lines to yours:
+
+```powershell
+$tunnel = 'tunnel_REPLACE'
+$dir = 'C:\apollo-door'
+$account = "$env:COMPUTERNAME\apollo-door"
+$run = "run --control-plane.tunnel-id $tunnel --control-plane.api-key `"file:$dir\openai.key`"" +
+  ' --mcp.server-url http://127.0.0.1:7412/mcp --mcp.oauth-discovery disabled' +
+  " --health.listen-addr 127.0.0.1:0 --log.file `"$dir\tunnel.log`" --log.level warn"
+Register-ScheduledTask 'Apollo Tunnel' `
+  -Action (New-ScheduledTaskAction "$dir\tunnel-client.exe" $run -WorkingDirectory $dir) `
+  -Principal (New-ScheduledTaskPrincipal $account -LogonType S4U) `
+  -Trigger (New-ScheduledTaskTrigger -AtStartup),
+    (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)) `
+  -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+```
+
+It can start before or after the front door. If the task won't run, give that account the Windows right "Log on as a batch job". To see that it works, ask Dot for your list: the front door's log then says `Dot: read_today, done`.
+
+Stay on this version until you've tried a newer one by hand. To remove the tunnel, run `Unregister-ScheduledTask 'Apollo Tunnel'`, and delete the key on the OpenAI Platform.
 
 ### On a Mac
 
@@ -139,3 +173,5 @@ For the companion, use `packages/companion/dist/main.js` without `start`.
 ### After an update
 
 Run `git pull`, `npm install` and `npm run build`, then restart each part. Update the hub first. It keeps a daily copy of your data in `~/.apollo/backups`.
+
+If you use the front door, copy the new `front-door.mjs` to its folder. The link isn't part of `npm run build`, so build that again too when `packages/front-door/link` has changed.
