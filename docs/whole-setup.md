@@ -82,7 +82,7 @@ Register-ScheduledTask 'Apollo Hub' `
 
 ### The tunnel for Dot, on Windows
 
-Only if you [connected Dot](../README.md#dot). The tunnel goes next to the front door: in the same folder, under the same account that can't open your files.
+Only if you [connected Dot](../README.md#dot). The tunnel runs on the front door's computer, in a folder of its own. It uses LOCAL SERVICE, an account built into Windows that can't open your files.
 
 Download [`tunnel-client-v0.0.23-windows-amd64.zip`](https://github.com/openai/tunnel-client/releases/download/v0.0.23/tunnel-client-v0.0.23-windows-amd64.zip). Check that it's the copy Apollo was tried with:
 
@@ -90,25 +90,33 @@ Download [`tunnel-client-v0.0.23-windows-amd64.zip`](https://github.com/openai/t
 (Get-FileHash tunnel-client-v0.0.23-windows-amd64.zip).Hash -eq '9a6916c05318ec1eca4caeb2b1706e6f888560476633784aa93b887519bc5e36'
 ```
 
-If that says `True`, put `tunnel-client.exe` in the folder, with `openai.key`. Then, in a PowerShell opened with **Run as administrator**, change the first three lines to yours:
+If that says `True`, make the folder in a PowerShell opened with **Run as administrator**. Only administrators and the tunnel can open it:
+
+```powershell
+$dir = 'C:\ProgramData\ApolloTunnel'
+New-Item -ItemType Directory -Force "$dir\log"
+icacls $dir /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-19:(OI)(CI)RX'
+icacls "$dir\log" /grant '*S-1-5-19:(OI)(CI)M'
+```
+
+Copy `tunnel-client.exe` and `openai.key` into it. Copy them, because a moved file keeps its old permissions. Then, in the same window, with your tunnel's ID:
 
 ```powershell
 $tunnel = 'tunnel_REPLACE'
-$dir = 'C:\apollo-door'
-$account = "$env:COMPUTERNAME\apollo-door"
 $run = "run --control-plane.tunnel-id $tunnel --control-plane.api-key `"file:$dir\openai.key`"" +
   ' --mcp.server-url http://127.0.0.1:7412/mcp --mcp.oauth-discovery disabled' +
-  " --health.listen-addr 127.0.0.1:0 --log.file `"$dir\tunnel.log`" --log.level warn"
+  " --health.listen-addr 127.0.0.1:0 --log.file `"$dir\log\tunnel.log`" --log.level warn"
 Register-ScheduledTask 'Apollo Tunnel' `
   -Action (New-ScheduledTaskAction "$dir\tunnel-client.exe" $run -WorkingDirectory $dir) `
-  -Principal (New-ScheduledTaskPrincipal $account -LogonType S4U) `
+  -Principal (New-ScheduledTaskPrincipal 'LOCAL SERVICE' -LogonType ServiceAccount) `
   -Trigger (New-ScheduledTaskTrigger -AtStartup),
     (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)) `
   -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+Start-ScheduledTask 'Apollo Tunnel'
 ```
 
-It can start before or after the front door. If the task won't run, give that account the Windows right "Log on as a batch job". To see that it works, ask Dot for your list: the front door's log then says `Dot: read_today, done`.
+It can start before or after the front door. To see that it works, ask Dot for your list: the front door's log then says `Dot: read_today, done`.
 
 Stay on this version until you've tried a newer one by hand. To remove the tunnel, run `Unregister-ScheduledTask 'Apollo Tunnel'`, and delete the key on the OpenAI Platform.
 

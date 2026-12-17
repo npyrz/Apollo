@@ -12,7 +12,7 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 | 2 | Hub, to-dos and wiki | `apollo/2-hub` | Built. Still to see: a real phone, over Tailscale |
 | 3 | T3 Code | `apollo/3-t3-code` | Built. Reading and starting have run against the real T3 Code. A Windows PC and a Mac have been connected at once. Still to see: a real answer, and an agent started on the Mac |
 | 4 | Dashboard and TV | `apollo/4-tv` | Browser dashboard and optional TV feed built. Cards verified on a Roku. Phone-to-TV updates, switching back to news and arranging the widgets still need an on-device check |
-| 5 | Cloud assistants: Dot and Duet | `apollo/5-cloud-assistants` | Built. Duet and Dot have each read the list, suggested a to-do and drafted a prompt, on a scratch hub with made-up data. Still to see: the same on a real hub, and the link running with its new path |
+| 5 | Cloud assistants: Dot and Duet | `apollo/5-cloud-assistants` | Built. On a real hub, Duet has read the list through the real link, and Dot through the tunnel. Each has suggested a to-do and drafted a prompt on a scratch hub. Still to see: those two on a real hub |
 | 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts. A real Echo has read the list. Still to see there: adding a to-do and drafting a prompt. Asking about agents isn't built |
 | 7 | Extras | | Planned |
 
@@ -95,7 +95,7 @@ Dot can't use the public address. ChatGPT offers OAuth or no sign-in for a serve
 | Dot calls both tools at a public address with no sign-in | Pass, on ChatGPT Plus. Only to learn how it behaves, and taken down straight after |
 | Dot calls both tools through a tunnel | Pass, on ChatGPT Plus, with `tunnel-client` 0.0.23 |
 
-**Then with the real thing, the same day.** A scratch hub and the real front door, again with made-up data. A stand-in took the link's place at the public address, so the link's new path has only been through its own tests.
+**Then with the real thing, the same day.** A scratch hub and the real front door, again with made-up data. A stand-in took the link's place at the public address.
 
 | Check | Result |
 |---|---|
@@ -105,11 +105,14 @@ Dot can't use the public address. ChatGPT offers OAuth or no sign-in for a serve
 | From outside, `/mcp` refuses a missing key, a wrong one and the front door's own. Every other path gets a 404 | Pass |
 | Claude's key opens nothing on the hub. The front door's key opens only `/api/door/` | Pass |
 
-Three things this taught:
+**Then on a real hub, the same day.** The real link served both paths under its old address. From outside, `/mcp` refused a missing key and a wrong one, and every path but the two gave a 404. Duet and Dot each read the real list.
+
+Four things this taught:
 
 - Both first ask for a newer version of MCP, then settle for `2025-11-25`. Duet can also call a tool without introducing itself again, so the server can't count on remembering anyone.
 - Strangers' scanners found the public address within minutes. They asked for things like `/.env`, and got a 404.
 - A tunnel that starts before the front door gives up for good, but keeps running, so nothing restarts it. Turning off its OAuth discovery fixes that.
+- Windows refused to set up a task for another account without its password, even for an administrator. The tunnel runs as LOCAL SERVICE, which has none.
 
 OpenAI's help pages list these servers for its business plans only, so Dot may stop working on a personal plan.
 
