@@ -1,9 +1,10 @@
 import type { HubState } from "@apollo-hub/shared";
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { AgentRows } from "./AgentRows.js";
 import { CommandBox } from "./CommandBox.js";
 import { NeedsYou } from "./NeedsYou.js";
 import { TodoRows } from "./TodoRows.js";
+import { clock, useNow } from "./useNow.js";
 import { count } from "./words.js";
 
 export function TodayPage({
@@ -48,7 +49,7 @@ export function TodayPage({
         <div className={state.computers.length > 0 ? "columns wide-left" : ""}>
           <div>
             <NeedsYou state={state} reload={reload} />
-            <section>
+            <section className="panel">
               <h2>Today</h2>
               <TodoRows
                 todos={today}
@@ -58,7 +59,7 @@ export function TodayPage({
             </section>
           </div>
           {state.computers.length > 0 && (
-            <section>
+            <section className="panel">
               <h2>Agents</h2>
               <AgentRows state={state} reload={reload} most={8} />
             </section>
@@ -73,23 +74,4 @@ function summary(left: number, working: number): string {
   const todos =
     left === 0 ? "Nothing left today" : `${count(left, "to-do")} left`;
   return working === 0 ? todos : `${todos}, ${count(working, "agent")} working`;
-}
-
-function useNow(): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
-/** "4:12", in the person's own 12 or 24 hour style but without AM or PM. */
-function clock(now: Date): string {
-  return new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" })
-    .formatToParts(now)
-    .filter((p) => p.type !== "dayPeriod")
-    .map((p) => p.value)
-    .join("")
-    .trim();
 }

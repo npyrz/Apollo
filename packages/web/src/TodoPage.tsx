@@ -14,7 +14,7 @@ export function TodoPage({
       <h1>To-do</h1>
       <CommandBox state={state} reload={reload} />
       <div className="columns">
-        <section>
+        <section className="panel">
           <h2>Today</h2>
           <TodoRows
             todos={state.todos.filter((t) => t.list === "today")}
@@ -22,7 +22,7 @@ export function TodoPage({
             empty="Nothing for today."
           />
         </section>
-        <section>
+        <section className="panel">
           <h2>Later</h2>
           <TodoRows
             todos={state.todos.filter((t) => t.list === "later")}

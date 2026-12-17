@@ -1,0 +1,405 @@
+.dashboard {
+  max-width: 1720px;
+  padding: calc(18px + env(safe-area-inset-top)) 18px 32px;
+}
+
+.dashboard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+  margin-bottom: 18px;
+}
+
+.dashboard-now {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.dashboard-clock {
+  font-size: clamp(56px, 6vw, 84px);
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.055em;
+  line-height: 1;
+}
+
+.dashboard-now p {
+  color: var(--soft);
+  font-size: clamp(15px, 1.5vw, 19px);
+  line-height: 1.4;
+}
+
+.dashboard-now strong {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dashboard-status,
+.dashboard-status li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.dashboard-status {
+  gap: 6px 18px;
+  padding: 10px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--glass);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dashboard-light {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8d8d94;
+}
+
+.dashboard-light.ok {
+  background: var(--ok);
+}
+.dashboard-light.minor {
+  background: #ffbd63;
+}
+.dashboard-light.major {
+  background: var(--need);
+}
+
+.dashboard-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.dashboard-note {
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.dashboard-grid,
+.dashboard-news {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+
+.dashboard-card {
+  padding: 18px 20px;
+}
+
+.dashboard-card h2 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+
+.dashboard-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dashboard-heading a {
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.dashboard-count {
+  color: var(--soft);
+}
+
+.dashboard-agent-counts,
+.dashboard-forecast,
+.dashboard-meters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dashboard-agent-counts div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+}
+
+.dashboard-agent-counts dt {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.dashboard-agent-counts dd {
+  font-size: 32px;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  font-weight: 650;
+}
+
+.dashboard-agent-counts .need {
+  color: var(--need);
+}
+.dashboard-agent-counts .run {
+  color: var(--run);
+}
+
+.dashboard-temperature {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 60px;
+  font-weight: 650;
+  letter-spacing: -0.055em;
+  line-height: 1.1;
+}
+
+.dashboard-temperature img {
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+}
+
+.dashboard-forecast {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.dashboard-forecast li {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+
+.dashboard-forecast small {
+  font-size: 11px;
+}
+.dashboard-forecast img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.dashboard-meters {
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 10px 6px;
+  margin: 14px 0;
+}
+
+.dashboard-meters li {
+  display: grid;
+  flex: 1 1 46px;
+  place-items: center;
+  gap: 5px;
+  text-align: center;
+}
+
+.dashboard-meters small {
+  font-size: 11px;
+}
+
+.dashboard-meter {
+  display: grid;
+  position: relative;
+  place-items: center;
+  width: min(58px, 100%);
+  aspect-ratio: 1;
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.dashboard-meter::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  content: "";
+  background: conic-gradient(var(--ok) var(--remaining), var(--button) 0);
+  /* Only the ring is drawn, so the glass shows through the middle. */
+  mask: radial-gradient(closest-side, transparent calc(100% - 6px), #000 0);
+}
+
+.dashboard-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.dashboard-filters button {
+  min-height: 40px;
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.dashboard-filters button:hover,
+.dashboard-filters button[aria-pressed="true"] {
+  border-color: var(--edge);
+  background: var(--button);
+  color: var(--text);
+}
+
+.dashboard-feed li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.dashboard-feed li:last-child {
+  border-bottom: 0;
+}
+.dashboard-feed h3 {
+  font-size: 14px;
+  font-weight: 610;
+}
+.dashboard-feed img {
+  width: 60px;
+  max-height: 32px;
+  object-fit: contain;
+}
+.dashboard-feed small {
+  line-height: 1.35;
+}
+
+.dashboard-feed.stories li {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dashboard-feed.stories img {
+  width: 100%;
+  aspect-ratio: 2.45;
+  max-height: none;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.dashboard-value {
+  margin-inline-start: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-value .gain {
+  color: var(--ok);
+}
+.dashboard-value .loss {
+  color: var(--need);
+}
+
+@media (width >= 720px) {
+  .dashboard {
+    padding: 24px 32px 40px;
+  }
+
+  .dashboard-filters button {
+    min-height: 32px;
+  }
+}
+
+@media (width >= 900px) {
+  .dashboard-grid,
+  .dashboard-news {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-news,
+  .dashboard-scores {
+    grid-column: 1 / -1;
+  }
+
+  .dashboard-grid.with-relay,
+  .dashboard-news {
+    align-items: stretch;
+  }
+
+  /* Games side by side, as on the TV. */
+  .dashboard-scores .dashboard-feed {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dashboard-scores .dashboard-feed li {
+    padding: 4px 16px;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+  }
+
+  .dashboard-scores .dashboard-feed li:first-child {
+    padding-left: 0;
+  }
+
+  .dashboard-scores .dashboard-feed li:last-child {
+    padding-right: 0;
+    border-right: 0;
+  }
+}
+
+@media (width >= 1280px) {
+  .dashboard-grid.with-relay {
+    grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 1.18fr)) minmax(
+        0,
+        1fr
+      );
+    grid-template-areas:
+      "weather today agents quotes"
+      "usage today agents quotes"
+      "usage scores scores bets"
+      "usage news news bets";
+    /* The second row takes the slack, so a long list never stretches weather. */
+    grid-template-rows: auto 1fr auto auto;
+  }
+
+  .dashboard-grid.with-relay:not(:has(.dashboard-weather)) {
+    grid-template-areas:
+      "usage today agents quotes"
+      "usage today agents quotes"
+      "usage scores scores bets"
+      "usage news news bets";
+  }
+
+  .with-relay .dashboard-weather {
+    grid-area: weather;
+  }
+  .with-relay .dashboard-today {
+    grid-area: today;
+  }
+  .with-relay .dashboard-agents {
+    grid-area: agents;
+  }
+  .with-relay .dashboard-usage {
+    grid-area: usage;
+  }
+  .with-relay .dashboard-scores {
+    grid-area: scores;
+  }
+  .with-relay .dashboard-quotes {
+    grid-area: quotes;
+  }
+  .with-relay .dashboard-bets {
+    grid-area: bets;
+  }
+  .with-relay .dashboard-news {
+    grid-area: news;
+  }
+}

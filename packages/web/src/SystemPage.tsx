@@ -60,7 +60,7 @@ export function SystemPage({
       {info && (
         <div className="columns">
           <div>
-            <section>
+            <section className="panel">
               <h2>Computers with agents</h2>
               <ComputerRows
                 computers={state.computers}
@@ -75,9 +75,9 @@ export function SystemPage({
               />
               <AddComputer reload={reload} />
             </section>
-            <section>
+            <section className="panel">
               <h2>This hub</h2>
-              <dl className="card facts">
+              <dl className="facts">
                 <dt>Version</dt>
                 <dd>{info.version}</dd>
                 <dt>Started</dt>
@@ -92,7 +92,7 @@ export function SystemPage({
                 </dd>
               </dl>
             </section>
-            <section>
+            <section className="panel">
               <h2>Signed in</h2>
               <ul className="rows">
                 {info.devices.map((d) => (
@@ -116,7 +116,7 @@ export function SystemPage({
               </ul>
             </section>
           </div>
-          <section>
+          <section className="panel">
             <h2>History</h2>
             {info.history.length === 0 && <p className="quiet">Nothing yet.</p>}
             <ul className="rows">

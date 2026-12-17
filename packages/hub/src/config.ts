@@ -6,6 +6,35 @@ import { z } from "zod";
 
 export const DEFAULT_PORT = 7400;
 
+const dashboard = z.strictObject({
+  relay: z
+    .strictObject({
+      origin: z.url({ protocol: /^https?$/ }).refine((text) => {
+        const url = URL.parse(text);
+        return (
+          url !== null &&
+          !url.username &&
+          !url.password &&
+          !url.search &&
+          !url.hash &&
+          url.pathname === "/"
+        );
+      }, "Use the base address of the CleanYourRoku relay."),
+      key: z
+        .string()
+        .regex(/^[a-f0-9]{48}$/, "Use the relay's 48-character hex token."),
+    })
+    .optional(),
+  location: z
+    .strictObject({
+      city: z.string().trim().min(1).max(80),
+      latitude: z.number().min(-90).max(90),
+      longitude: z.number().min(-180).max(180),
+      unit: z.enum(["F", "C"]).default("F"),
+    })
+    .optional(),
+});
+
 const schema = z.strictObject({
   hub: z
     .strictObject({
@@ -23,6 +52,7 @@ const schema = z.strictObject({
     })
     .prefault({}),
   wiki: z.strictObject({ folder: z.string().min(1).optional() }).prefault({}),
+  dashboard: dashboard.prefault({}),
 });
 
 export interface Config {
@@ -31,6 +61,7 @@ export interface Config {
   /** Names besides localhost that this hub answers to. Lower case. */
   addresses: string[];
   wikiFolder: string;
+  dashboard: z.output<typeof dashboard>;
 }
 
 /** Shown to a person, without a stack trace. */
@@ -85,12 +116,13 @@ export function loadConfig(home: string = apolloHome()): Config {
     );
     throw new SetupError(`Fix these in ${file}:\n${lines.join("\n")}`);
   }
-  const { hub, wiki } = result.data;
+  const { hub, wiki, dashboard } = result.data;
   return {
     home,
     port: hub.port,
     addresses: hub.addresses.map((a) => a.toLowerCase()),
     wikiFolder: wiki.folder ? expand(wiki.folder, home) : join(home, "wiki"),
+    dashboard,
   };
 }
 

@@ -32,6 +32,7 @@ import type { Auth } from "./auth.js";
 import { type SignInResult } from "./auth.js";
 import type { Backups } from "./backup.js";
 import type { Config } from "./config.js";
+import { DashboardSources } from "./dashboard.js";
 import { Door } from "./door.js";
 import { History } from "./history.js";
 import { Live } from "./live.js";
@@ -115,6 +116,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   const agents = new Agents(db, now, history, () => live.changed());
   const door = new Door(db);
   const map = new RouteMap(config.wikiFolder);
+  const dashboard = new DashboardSources(config.dashboard);
   const headerFile = join(config.home, "header.jpg");
 
   const app = Fastify({ bodyLimit: 64 * 1024, forceCloseConnections: true });
@@ -277,6 +279,17 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     ...agents.view(),
     map: await map.view(),
   }));
+
+  app.get("/api/dashboard", () => dashboard.snapshot());
+
+  app.get<{ Params: { name: string } }>(
+    "/api/dashboard/image/:name",
+    async (request, reply) => {
+      const image = await dashboard.image(request.params.name);
+      if (!image) return reply.callNotFound();
+      return reply.type("image/png").send(image);
+    },
+  );
 
   app.get("/api/events", (request, reply) => {
     reply.hijack();

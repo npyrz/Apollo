@@ -2,6 +2,8 @@ import type { SessionInfo } from "@apollo-hub/shared";
 import { useCallback, useEffect, useState } from "react";
 import { call, message } from "./api.js";
 import { AgentsPage } from "./AgentsPage.js";
+import { DashboardPage } from "./DashboardPage.js";
+import { Mark, PageIcon } from "./Icons.js";
 import { MapPage } from "./MapPage.js";
 import { SignIn } from "./SignIn.js";
 import { SystemPage } from "./SystemPage.js";
@@ -10,7 +12,14 @@ import { TodoPage } from "./TodoPage.js";
 import { useHub } from "./useHub.js";
 import { needCount } from "./words.js";
 
-const PAGES = ["Today", "To-do", "Agents", "Map", "System"] as const;
+const PAGES = [
+  "Today",
+  "Dashboard",
+  "To-do",
+  "Agents",
+  "Map",
+  "System",
+] as const;
 type Page = (typeof PAGES)[number];
 
 const slug = (page: Page) => page.toLowerCase();
@@ -40,8 +49,11 @@ export function App() {
   if (problem)
     return (
       <main className="gate">
-        <h1>Apollo</h1>
-        <p role="status">{problem} Trying again…</p>
+        <div className="panel">
+          <Mark />
+          <h1>Apollo</h1>
+          <p role="status">{problem} Trying again…</p>
+        </div>
       </main>
     );
   if (!session) return null;
@@ -65,13 +77,17 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   return (
     <div className="shell">
       <nav className="nav" aria-label="Pages">
-        <span className="brand">Apollo</span>
+        <span className="brand">
+          <Mark />
+          Apollo
+        </span>
         {PAGES.map((p) => (
           <a
             key={p}
             href={`#/${slug(p)}`}
             aria-current={p === page ? "page" : undefined}
           >
+            <PageIcon page={p} />
             {p}
             {p === "Today" && state !== null && needCount(state) > 0 && (
               <span className="badge">{needCount(state)}</span>
@@ -87,6 +103,9 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         )}
         {state && page === "Today" && (
           <TodayPage state={state} reload={reload} />
+        )}
+        {state && page === "Dashboard" && (
+          <DashboardPage state={state} reload={reload} />
         )}
         {state && page === "To-do" && (
           <TodoPage state={state} reload={reload} />

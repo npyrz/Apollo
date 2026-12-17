@@ -14,6 +14,7 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning packages/hub/dist/main.js start",
     "companion": "node packages/companion/dist/main.js",
+    "tv": "node --disable-warning=ExperimentalWarning packages/hub/dist/tv-main.js",
     "front-door": "node packages/front-door/dist/front-door.mjs",
     "wiki:check": "node --disable-warning=ExperimentalWarning packages/hub/dist/main.js wiki-check",
     "door-key": "node --disable-warning=ExperimentalWarning packages/hub/dist/main.js door-key",

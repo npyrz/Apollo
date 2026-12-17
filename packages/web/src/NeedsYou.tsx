@@ -19,7 +19,7 @@ export function NeedsYou({ state, reload }: { state: HubState } & Shared) {
   const total = needCount(state);
   if (total === 0) return null;
   return (
-    <section>
+    <section className="needs">
       <h2>
         Needs you <span className="badge">{total}</span>
       </h2>

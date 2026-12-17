@@ -31,7 +31,7 @@ export function AgentsPage({
         <div>
           <NeedsYou state={state} reload={reload} />
           {state.computers.length > 0 && (
-            <section>
+            <section className="panel">
               <h2>T3 Code threads</h2>
               <AgentRows state={state} reload={reload} />
             </section>
@@ -39,13 +39,13 @@ export function AgentsPage({
         </div>
         <div>
           {state.computers.length > 0 && (
-            <section>
+            <section className="panel">
               <h2>Computers</h2>
               <ComputerRows computers={state.computers} />
             </section>
           )}
           {assistants.length > 0 && (
-            <section>
+            <section className="panel">
               <h2>Assistants</h2>
               <ul className="rows">
                 {assistants.map((a) => (
