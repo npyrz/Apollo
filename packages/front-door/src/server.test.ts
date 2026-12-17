@@ -162,6 +162,24 @@ describe("answering", () => {
     ]);
   });
 
+  it("forgets a draft once it's saved, so a to-do is a to-do again", async () => {
+    const d = door();
+    let attributes = {};
+    const say = async (name: string, slots: Record<string, unknown> = {}) => {
+      const body = JSON.parse(
+        ask({ type: "IntentRequest", intent: { name, slots } }),
+      );
+      body.session = { new: false, attributes };
+      const r = JSON.parse((await d.post(JSON.stringify(body))).text);
+      // As Amazon does it: what a reply leaves out stays as it was.
+      attributes = r.sessionAttributes ?? attributes;
+    };
+    await say("DraftPromptIntent");
+    await say("DraftPromptIntent", { prompt: { value: "fix the menu" } });
+    await say("AddTodoIntent", { item: { value: "eggs" } });
+    expect(d.list).toEqual(["buy milk", "Recipes: fix the menu", "eggs"]);
+  });
+
   it("says so when the hub doesn't answer", async () => {
     const fail = async () => {
       throw new Error("the hub answered 401");

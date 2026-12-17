@@ -27,7 +27,7 @@ export const alexaRequest = z.object({
       new: z.boolean(),
       // We sent this, so if it comes back odd it's safe to start over.
       attributes: z
-        .object({ draft: unfinished.optional() })
+        .object({ draft: unfinished.nullish() })
         .nullish()
         .catch(null),
     })
