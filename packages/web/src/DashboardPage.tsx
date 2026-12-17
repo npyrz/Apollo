@@ -58,38 +58,33 @@ export function DashboardPage({
   const connected = data?.relay === "connected";
 
   return (
-    <div className={`dashboard${data?.weather?.day === false ? " night" : ""}`}>
+    <div className="dashboard">
       <header className="dashboard-header">
-        <div>
+        <h1 className="dashboard-visually-hidden">Dashboard</h1>
+        <div className="dashboard-now">
           <time className="dashboard-clock" dateTime={now.toISOString()}>
             {clock(now)}
           </time>
           <p>
-            {now.toLocaleDateString([], {
-              weekday: "long",
-              month: "long",
-              day: "numeric",
-            })}
+            <strong>{now.toLocaleDateString([], { weekday: "long" })}</strong>
+            {now.toLocaleDateString([], { month: "long", day: "numeric" })}
           </p>
         </div>
-        <div className="dashboard-title">
-          <h1>Dashboard</h1>
-          {data?.feeds.status && (
-            <ul className="dashboard-status" aria-label="Service status">
-              {data.feeds.status.map((service) => (
-                <li key={service.title} title={service.title}>
-                  <span
-                    className={`dashboard-light ${service.level ?? "unknown"}`}
-                  />
-                  <span aria-hidden="true">{service.title.split(":")[0]}</span>
-                  <span className="dashboard-visually-hidden">
-                    {service.title}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        {data?.feeds.status && (
+          <ul className="dashboard-status" aria-label="Service status">
+            {data.feeds.status.map((service) => (
+              <li key={service.title} title={service.title}>
+                <span
+                  className={`dashboard-light ${service.level ?? "unknown"}`}
+                />
+                <span aria-hidden="true">{service.title.split(":")[0]}</span>
+                <span className="dashboard-visually-hidden">
+                  {service.title}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </header>
       <CommandBox state={state} reload={reload} />
       {(problem || data?.relay === "unavailable") && (
@@ -104,7 +99,7 @@ export function DashboardPage({
       )}
       <div className={`dashboard-grid${connected ? " with-relay" : ""}`}>
         {data?.weatherConfigured && <WeatherCard weather={data.weather} />}
-        <section className="dashboard-card dashboard-today">
+        <section className="panel dashboard-card dashboard-today">
           <div className="dashboard-heading">
             <h2>Today</h2>
             <a href="#/to-do">All to-dos</a>
@@ -118,7 +113,7 @@ export function DashboardPage({
             empty="No open to-dos."
           />
         </section>
-        <section className="dashboard-card dashboard-agents">
+        <section className="panel dashboard-card dashboard-agents">
           <div className="dashboard-heading">
             <h2>Agents</h2>
             <a href="#/agents">View agents</a>
@@ -126,11 +121,11 @@ export function DashboardPage({
           <dl className="dashboard-agent-counts">
             <div>
               <dt>Waiting</dt>
-              <dd>{waiting}</dd>
+              <dd className={waiting > 0 ? "need" : ""}>{waiting}</dd>
             </div>
             <div>
               <dt>Working</dt>
-              <dd>{working}</dd>
+              <dd className={working > 0 ? "run" : ""}>{working}</dd>
             </div>
             <div>
               <dt>Connected</dt>

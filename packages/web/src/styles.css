@@ -443,6 +443,9 @@ textarea::placeholder {
   color: var(--quiet);
 }
 
+.rows {
+  container-type: inline-size;
+}
 .rows > li + li {
   border-top: 1px solid var(--line);
 }
@@ -456,6 +459,23 @@ textarea::placeholder {
 .row-text {
   flex: 1;
   padding: 6px 0;
+}
+/* With a button as well, the words need the first line to themselves. */
+@container (width < 340px) {
+  .row:has(> .right + .btn) {
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+  }
+  .row:has(> .right + .btn) .row-text {
+    flex-basis: calc(100% - 20px);
+    padding-bottom: 0;
+  }
+  .right:has(+ .btn) {
+    flex: 1;
+    max-width: none;
+    margin-left: 20px;
+    text-align: left;
+  }
 }
 .check {
   position: relative;

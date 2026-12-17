@@ -1,48 +1,41 @@
 .dashboard {
-  min-height: 100dvh;
-  padding: clamp(16px, 3vw, 42px);
-  background:
-    linear-gradient(180deg, rgb(10 17 26 / 0.26), #111820 70rem),
-    url("/dashboard/city-day.jpg") center top / auto min(85vw, 64rem) no-repeat,
-    #111820;
-}
-
-.dashboard.night {
-  background-image:
-    linear-gradient(180deg, rgb(8 13 22 / 0.14), #111820 70rem),
-    url("/dashboard/city-night.jpg");
+  max-width: 1720px;
+  padding: calc(18px + env(safe-area-inset-top)) 18px 32px;
 }
 
 .dashboard-header {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
+  gap: 14px 24px;
+  margin-bottom: 18px;
+}
+
+.dashboard-now {
+  display: flex;
+  align-items: center;
   gap: 18px;
-  margin-bottom: 22px;
-  text-shadow: 0 2px 16px rgb(0 0 0 / 0.65);
 }
 
 .dashboard-clock {
-  display: block;
-  font-size: clamp(52px, 8vw, 108px);
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.07em;
-  line-height: 0.95;
-}
-
-.dashboard-header p {
-  margin-top: 10px;
-  color: #e0e9f2;
-  font-size: clamp(14px, 1.65vw, 20px);
-}
-
-.dashboard-title h1 {
-  margin: 0;
-  font-size: clamp(24px, 3vw, 36px);
+  font-size: clamp(56px, 6vw, 84px);
   font-weight: 620;
-  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.055em;
+  line-height: 1;
+}
+
+.dashboard-now p {
+  color: var(--soft);
+  font-size: clamp(15px, 1.5vw, 19px);
+  line-height: 1.4;
+}
+
+.dashboard-now strong {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
 }
 
 .dashboard-status,
@@ -54,16 +47,20 @@
 }
 
 .dashboard-status {
-  gap: 12px;
-  font-size: 13px;
-  margin-top: 6px;
+  gap: 6px 18px;
+  padding: 10px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--glass);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .dashboard-light {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #abafbb;
+  background: #8d8d94;
 }
 
 .dashboard-light.ok {
@@ -90,7 +87,7 @@
 .dashboard-note {
   margin: 12px 0;
   font-size: 13px;
-  color: #edf1f8;
+  color: var(--soft);
 }
 
 .dashboard-grid,
@@ -101,19 +98,12 @@
 }
 
 .dashboard-card {
-  padding: clamp(15px, 2vw, 23px);
-  border: 1px solid rgb(205 224 246 / 0.18);
-  border-radius: 22px;
-  background: rgb(16 24 34 / 0.86);
-  box-shadow: 0 14px 34px rgb(0 0 0 / 0.16);
-  backdrop-filter: blur(20px);
+  padding: 18px 20px;
 }
 
 .dashboard-card h2 {
   margin: 0 0 10px;
-  color: #edf4ff;
-  font-size: 19px;
-  font-weight: 650;
+  font-size: 18px;
   letter-spacing: -0.02em;
 }
 
@@ -126,7 +116,7 @@
 
 .dashboard-heading a {
   font-size: 13px;
-  color: #a8ccf8;
+  color: var(--soft);
 }
 
 .dashboard-count {
@@ -154,32 +144,32 @@
 }
 
 .dashboard-agent-counts dd {
-  color: #d8e8f9;
-  font-size: 30px;
+  font-size: 32px;
+  letter-spacing: -0.03em;
   line-height: 1.15;
   font-weight: 650;
 }
 
-.dashboard-agent-counts div:first-child dd {
-  color: #ffb47c;
+.dashboard-agent-counts .need {
+  color: var(--need);
 }
-.dashboard-agent-counts div:nth-child(2) dd {
-  color: #81c4ff;
+.dashboard-agent-counts .run {
+  color: var(--run);
 }
 
 .dashboard-temperature {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 48px;
+  font-size: 60px;
   font-weight: 650;
   letter-spacing: -0.055em;
   line-height: 1.1;
 }
 
 .dashboard-temperature img {
-  width: 52px;
-  height: 52px;
+  width: 60px;
+  height: 60px;
   object-fit: contain;
 }
 
@@ -206,12 +196,13 @@
 
 .dashboard-meters {
   justify-content: flex-start;
+  gap: 10px 6px;
   margin: 14px 0;
 }
 
 .dashboard-meters li {
   display: grid;
-  flex: 1 1 56px;
+  flex: 1 1 46px;
   place-items: center;
   gap: 5px;
   text-align: center;
@@ -225,21 +216,20 @@
   display: grid;
   position: relative;
   place-items: center;
-  isolation: isolate;
-  width: 54px;
+  width: min(58px, 100%);
   aspect-ratio: 1;
-  border-radius: 50%;
-  background: conic-gradient(#80cfb0 var(--remaining), #30434a 0);
+  font-size: 14px;
   font-weight: 620;
 }
 
 .dashboard-meter::before {
   position: absolute;
-  inset: 4px;
-  z-index: -1;
-  border-radius: inherit;
+  inset: 0;
+  border-radius: 50%;
   content: "";
-  background: #192731;
+  background: conic-gradient(var(--ok) var(--remaining), var(--button) 0);
+  /* Only the ring is drawn, so the glass shows through the middle. */
+  mask: radial-gradient(closest-side, transparent calc(100% - 6px), #000 0);
 }
 
 .dashboard-filters {
@@ -250,19 +240,19 @@
 }
 
 .dashboard-filters button {
-  min-height: 34px;
-  padding: 4px 9px;
+  min-height: 40px;
+  padding: 4px 12px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 99px;
   color: var(--soft);
   font-size: 13px;
 }
 
 .dashboard-filters button:hover,
 .dashboard-filters button[aria-pressed="true"] {
-  border-color: rgb(205 224 246 / 0.2);
-  background: rgb(205 224 246 / 0.1);
-  color: #fff;
+  border-color: var(--edge);
+  background: var(--button);
+  color: var(--text);
 }
 
 .dashboard-feed li {
@@ -270,7 +260,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 0;
-  border-bottom: 1px solid rgb(205 224 246 / 0.13);
+  border-bottom: 1px solid var(--line);
 }
 
 .dashboard-feed li:last-child {
@@ -316,14 +306,51 @@
   color: var(--need);
 }
 
-@media (width >= 760px) {
+@media (width >= 720px) {
+  .dashboard {
+    padding: 24px 32px 40px;
+  }
+
+  .dashboard-filters button {
+    min-height: 32px;
+  }
+}
+
+@media (width >= 900px) {
   .dashboard-grid,
   .dashboard-news {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .dashboard-news {
+  .dashboard-news,
+  .dashboard-scores {
     grid-column: 1 / -1;
+  }
+
+  .dashboard-grid.with-relay,
+  .dashboard-news {
+    align-items: stretch;
+  }
+
+  /* Games side by side, as on the TV. */
+  .dashboard-scores .dashboard-feed {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dashboard-scores .dashboard-feed li {
+    padding: 4px 16px;
+    border-right: 1px solid var(--line);
+    border-bottom: 0;
+  }
+
+  .dashboard-scores .dashboard-feed li:first-child {
+    padding-left: 0;
+  }
+
+  .dashboard-scores .dashboard-feed li:last-child {
+    padding-right: 0;
+    border-right: 0;
   }
 }
 
@@ -335,9 +362,19 @@
       );
     grid-template-areas:
       "weather today agents quotes"
-      "usage scores scores quotes"
+      "usage today agents quotes"
+      "usage scores scores bets"
       "usage news news bets";
-    align-items: stretch;
+    /* The second row takes the slack, so a long list never stretches weather. */
+    grid-template-rows: auto 1fr auto auto;
+  }
+
+  .dashboard-grid.with-relay:not(:has(.dashboard-weather)) {
+    grid-template-areas:
+      "usage today agents quotes"
+      "usage today agents quotes"
+      "usage scores scores bets"
+      "usage news news bets";
   }
 
   .with-relay .dashboard-weather {

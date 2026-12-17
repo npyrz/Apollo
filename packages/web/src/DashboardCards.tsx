@@ -33,7 +33,7 @@ export function RelayCards({ feeds }: { feeds: Feeds }) {
   const limits = ai.filter((row) => row.remaining !== null);
   return (
     <>
-      <section className="dashboard-card dashboard-usage">
+      <section className="panel dashboard-card dashboard-usage">
         <h2>AI usage</h2>
         {limits.length > 0 && (
           <ul className="dashboard-meters">
@@ -55,7 +55,7 @@ export function RelayCards({ feeds }: { feeds: Feeds }) {
         <CardRows rows={ai.filter((row) => row.remaining === null)} limit={5} />
         {ai.length === 0 && <p className="quiet">No AI usage reported.</p>}
       </section>
-      <section className="dashboard-card dashboard-scores">
+      <section className="panel dashboard-card dashboard-scores">
         <h2>Scores</h2>
         <CardRows
           rows={feeds.scores ?? []}
@@ -106,7 +106,7 @@ function FeedPanel({
   const selected = available.find(([key]) => key === picked) ?? available[0];
   const rows = selected ? (feeds[selected[0]] ?? []) : [];
   return (
-    <section className={`dashboard-card ${area}`}>
+    <section className={`panel dashboard-card ${area}`}>
       <h2>{title}</h2>
       {available.length > 1 && (
         <div className="dashboard-filters" aria-label={`${title} feeds`}>
@@ -181,7 +181,7 @@ function CardRows({
 export function WeatherCard({ weather }: { weather: DashboardWeather | null }) {
   const condition = sky(weather?.code ?? -1, weather?.day ?? true);
   return (
-    <section className="dashboard-card dashboard-weather">
+    <section className="panel dashboard-card dashboard-weather">
       <h2>{weather?.city ?? "Weather"}</h2>
       {weather ? (
         <>
