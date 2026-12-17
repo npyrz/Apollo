@@ -76,7 +76,10 @@ export function buildDoor(parts: DoorParts): FastifyInstance {
     } catch (e) {
       log(`the hub didn't answer: ${(e as Error).message}`);
       const saving = name === "AddTodoIntent" || name === "DraftPromptIntent";
-      return envelope({ say: HUB_PROBLEM[saving ? "save" : "read"] });
+      const lights = name === "SetLightsIntent" || name === "ReadLightsIntent";
+      return envelope({
+        say: HUB_PROBLEM[lights ? "lights" : saving ? "save" : "read"],
+      });
     }
   });
 

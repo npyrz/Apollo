@@ -1,4 +1,9 @@
-import type { DoorProjects, DoorTodos } from "@apollo-hub/shared";
+import type {
+  DoorProjects,
+  DoorTodos,
+  LightControl,
+  LightState,
+} from "@apollo-hub/shared";
 import { z } from "zod";
 
 /** Alexa gives up after 8 seconds, and Amazon's own checks use some of them. */
@@ -6,6 +11,16 @@ const TIMEOUT_MS = 3_000;
 
 const todos = z.object({ today: z.array(z.string()) });
 const projects = z.object({ projects: z.array(z.string()) });
+const lightState = z.object({
+  configured: z.boolean(),
+  provider: z.string(),
+  on: z.boolean().nullable(),
+  color: z.string().nullable(),
+  brightness: z.number().nullable(),
+  mode: z.string().nullable(),
+  publicAccess: z.boolean(),
+  problem: z.string().nullable(),
+});
 
 /**
  * Everything the front door may ask of the hub. Sending the same `id` again
@@ -17,6 +32,8 @@ export interface DoorHub {
   projects(): Promise<string[]>;
   /** Waits for a person to press Start. Nothing here can start an agent. */
   draft(id: string, project: string, text: string): Promise<void>;
+  lights(): Promise<LightState>;
+  controlLights(control: LightControl): Promise<LightState>;
 }
 
 export class HubClient implements DoorHub {
@@ -42,6 +59,14 @@ export class HubClient implements DoorHub {
 
   async draft(id: string, project: string, text: string): Promise<void> {
     await this.post("drafts", { id, project, text });
+  }
+
+  async lights(): Promise<LightState> {
+    return lightState.parse(await this.get("lights"));
+  }
+
+  async controlLights(control: LightControl): Promise<LightState> {
+    return lightState.parse(await this.post("lights/control", control));
   }
 
   private get(path: string): Promise<unknown> {
