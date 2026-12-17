@@ -1,13 +1,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { cleanItem, reply, spokenList, todoId } from "./alexa.js";
+import { alexaRequest, cleanItem, reply, spokenList, onceId } from "./alexa.js";
 
-function hub(list: string[] = []) {
+function hub(list: string[] = [], projects = ["Recipes"]) {
   const ids: string[] = [];
+  const drafts: string[][] = [];
   return {
     list,
     ids,
+    drafts,
+    projects: async () => projects,
+    draft: async (id: string, project: string, text: string) => {
+      ids.push(id);
+      drafts.push([project, text]);
+    },
     today: async () => list,
     add: async (id: string, text: string) => {
       ids.push(id);
@@ -56,14 +63,112 @@ describe("a conversation", () => {
   it("has an answer for every phrase in the skill, and only those", async () => {
     const file = new URL("../alexa/en-US.json", import.meta.url);
     const model = JSON.parse(readFileSync(file, "utf8"));
-    const names = model.interactionModel.languageModel.intents.map(
-      (i: { name: string }) => i.name,
-    );
+    const { languageModel, dialog } = model.interactionModel;
+    const names = languageModel.intents.map((i: { name: string }) => i.name);
+    // Amazon refuses a question about an intent that has no dialog.
+    expect(dialog.intents[0].name).toBe("DraftPromptIntent");
     for (const name of names) {
       const r = await reply(intent(name, true, "milk"), hub());
       if (name === "AMAZON.FallbackIntent") expect(r.say).toMatch(/can't do/);
       else expect(r.say ?? "").not.toMatch(/can't do/);
     }
+  });
+});
+
+describe("drafting a prompt", () => {
+  /** Talks to it the way Amazon does, handing back what the last reply said. */
+  function talk(h: ReturnType<typeof hub>) {
+    let attributes: unknown;
+    let turn = 0;
+    return async (name: string, slots: Record<string, string> = {}) => {
+      const request = alexaRequest.parse({
+        session: { new: turn === 0, ...(attributes ? { attributes } : {}) },
+        request: {
+          type: "IntentRequest",
+          requestId: `request ${turn++}`,
+          intent: {
+            name,
+            slots: Object.fromEntries(
+              Object.entries(slots).map(([k, value]) => [k, { value }]),
+            ),
+          },
+        },
+      });
+      const r = await reply(request, h);
+      attributes = r.asking ? { draft: r.asking.draft } : undefined;
+      return r;
+    };
+  }
+
+  it("asks what it should say, then saves it for you to start", async () => {
+    const h = hub();
+    const say = talk(h);
+    const first = await say("DraftPromptIntent");
+    expect(first.say).toBe("What should the prompt for Recipes say?");
+    expect(first.asking?.slot).toBe("prompt");
+    expect(h.drafts).toEqual([]);
+    const second = await say("DraftPromptIntent", { prompt: "fix the menu" });
+    expect(second.say).toBe(
+      "I saved a draft for Recipes: fix the menu. Press Start in Apollo to run it. Anything else?",
+    );
+    expect(h.drafts).toEqual([["Recipes", "fix the menu"]]);
+  });
+
+  it("takes it all in one breath when there's one project", async () => {
+    const h = hub();
+    const r = await talk(h)("DraftPromptIntent", { prompt: "fix the menu" });
+    expect(r.listenFor).toBeUndefined();
+    expect(h.drafts).toEqual([["Recipes", "fix the menu"]]);
+  });
+
+  it("asks which project, and keeps what you already said", async () => {
+    const h = hub([], ["Recipe site", "Garden"]);
+    const say = talk(h);
+    expect((await say("DraftPromptIntent", { prompt: "fix it" })).say).toBe(
+      "You have Recipe site and Garden. Which project is it for?",
+    );
+    const wrong = await say("DraftPromptIntent", { project: "piano" });
+    expect(wrong.say).toMatch(/^I don't know the project piano\. You have/);
+    await say("DraftPromptIntent", { project: "the recipe-site project" });
+    expect(h.drafts).toEqual([["Recipe site", "fix it"]]);
+  });
+
+  it("knows an answer that sounds like a to-do is still the answer", async () => {
+    const h = hub();
+    const say = talk(h);
+    await say("DraftPromptIntent");
+    await say("AddTodoIntent", { item: "a print button" });
+    expect(h.drafts).toEqual([["Recipes", "add a print button"]]);
+    expect(h.list).toEqual([]);
+    // And once it's saved, a to-do is a to-do again.
+    await say("AddTodoIntent", { item: "milk" });
+    expect(h.list).toEqual(["milk"]);
+  });
+
+  it("asks again when the answer makes no sense, and stops when told", async () => {
+    const h = hub();
+    const say = talk(h);
+    await say("DraftPromptIntent");
+    for (const name of ["AMAZON.FallbackIntent", "ReadTodayIntent"])
+      expect((await say(name)).asking?.slot).toBe("prompt");
+    expect(
+      (await say("DraftPromptIntent", { prompt: " " })).asking,
+    ).toBeDefined();
+    expect(await say("AMAZON.CancelIntent")).toEqual({});
+    expect(h.drafts).toEqual([]);
+  });
+
+  it("says so when no computer is connected", async () => {
+    const r = await talk(hub([], []))("DraftPromptIntent", { prompt: "hi" });
+    expect(r.say).toMatch(/doesn't know any projects/);
+  });
+
+  it("starts over if what comes back is odd", () => {
+    const odd = {
+      session: { new: false, attributes: { draft: 5 } },
+      request: { type: "LaunchRequest", requestId: "1" },
+    };
+    expect(alexaRequest.parse(odd).session?.attributes).toBeNull();
   });
 });
 
@@ -89,9 +194,9 @@ describe("words", () => {
   });
 
   it("gives one request one ID that the hub accepts", () => {
-    expect(todoId("a")).toBe(todoId("a"));
-    expect(todoId("a")).not.toBe(todoId("b"));
+    expect(onceId("a")).toBe(onceId("a"));
+    expect(onceId("a")).not.toBe(onceId("b"));
     for (let i = 0; i < 50; i++)
-      expect(z.uuid().safeParse(todoId(String(i))).success).toBe(true);
+      expect(z.uuid().safeParse(onceId(String(i))).success).toBe(true);
   });
 });

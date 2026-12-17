@@ -25,7 +25,7 @@ export function readCommand(
   if (ask && projects.length > 0) {
     const typed = (ask[1] ?? "").trim();
     const text = (ask[2] ?? "").trim();
-    const project = projects.find((p) => sameName(p, typed));
+    const project = findProject(projects, typed);
     if (!project) return { kind: "unknown-project", typed };
     return text ? { kind: "ask", project, text } : EMPTY;
   }
@@ -42,7 +42,10 @@ export function readCommand(
 const EMPTY: Command = { kind: "empty" };
 
 /** "Recipe site", "recipe-site" and "recipesite" are the same project. */
-function sameName(a: string, b: string): boolean {
+export function findProject(
+  projects: readonly string[],
+  typed: string,
+): string | undefined {
   const squash = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "");
-  return squash(a) === squash(b);
+  return projects.find((p) => squash(p) === squash(typed));
 }
