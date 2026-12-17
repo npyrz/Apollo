@@ -1,5 +1,7 @@
 /** What the hub sends and accepts. Times are ISO strings in UTC. */
 
+import type { TvLayout } from "./tv.js";
+
 export type TodoList = "today" | "later";
 
 export interface Todo {
@@ -205,6 +207,7 @@ export interface SystemInfo {
   dataFolder: string;
   lastBackupAt: string | null;
   tvCardsEnabled: boolean;
+  tvLayout: TvLayout;
   devices: Device[];
   history: HistoryEntry[];
 }
