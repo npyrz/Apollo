@@ -10,11 +10,21 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 |---|---|---|---|
 | 1 | Clean slate | `apollo/1-clean-slate` | Built. Checked on Windows and Linux |
 | 2 | Hub, to-dos and wiki | `apollo/2-hub` | Built. Still to see: a real phone, over Tailscale |
-| 3 | T3 Code | `apollo/3-t3-code` | Built. Reading has run against the real T3 Code. Still to see: a real answer and a real start |
-| 4 | Dashboard and TV | `apollo/4-tv` | Browser dashboard and optional TV feed built. On-device verification pending |
+| 3 | T3 Code | `apollo/3-t3-code` | Built. Reading and starting have run against the real T3 Code. Still to see: a real answer, and two computers connected at once |
+| 4 | Dashboard and TV | `apollo/4-tv` | Browser dashboard and optional TV feed built. Cards verified on a Roku. Phone-to-TV updates and switching back to news still need an on-device check |
 | 5 | Cloud assistants | | Planned |
 | 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts. A real Echo has read the list. Still to see there: adding a to-do and drafting a prompt. Asking about agents isn't built |
 | 7 | Extras | | Planned |
+
+## What runs where
+
+| Device | Job | Runs agents |
+|---|---|---|
+| A spare computer that stays on | The hub, the front door and the TV feed | No. It could, with T3 Code and a companion |
+| Main computer, and a laptop you carry | T3 Code and a companion each | Yes |
+| Phone, TV, Echo | Clients of the hub | No |
+
+Apollo starts an agent on a computer that's on and has the project. [A whole setup](whole-setup.md) is the guide for people.
 
 ## Rules that don't change
 
@@ -76,7 +86,8 @@ The front door: a separate process with its own limited key, and the only part o
 ### 7. Extras
 
 - A weekly draft that asks an agent to suggest wiki updates from finished threads. You accept or refuse each change.
-- Starting the hub and companion automatically after a restart.
+- One command that sets the hub or companion to start with the computer. For now [the guide](whole-setup.md#start-things-by-themselves) has the steps for each system.
+- [vm-it](https://github.com/npyrz/vm-it), for the spare computer. It already does files, a shell, vitals and restarts, so by rule 6 Apollo links to it and doesn't copy it: each computer on the System page could show its vm-it address and whether it's up. The two stay separate programs, and neither needs the other.
 - Lights and calendar.
 
 ## Not planned

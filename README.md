@@ -4,9 +4,14 @@ One place to run your AI workflow: your to-dos, your coding agents, and the note
 
 Apollo is a small web app you host on a computer that stays on, such as an old laptop. You open it from your desktop or phone. It's for one person, and it connects tools you already use instead of replacing them.
 
-![The Today page: an agent's question waiting for an answer, a draft for another agent, today's to-dos, and a list of agents.](docs/today.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/today.png">
+  <img src="docs/images/demo.webp" alt="A demo. A prompt drafted through Alexa waits on the Today page. Pressing Start begins an agent, which asks a question, gets a typed answer and finishes.">
+</picture>
 
-> **Early days.** Apollo is being built in stages, one branch at a time. The table below says what works today.
+<sub>Made with sample data. Alexa's part is described in the captions.</sub>
+
+> **Early days.** Apollo is being built in stages. The table below says what works today.
 
 ## What works
 
@@ -16,14 +21,36 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Sign-in, with a list of devices you can sign out | Works |
 | Wiki: short notes your agents read, with a health check | Works |
 | A daily copy of your data, kept for 14 days | Works |
-| T3 Code: see your agents, answer them, start new ones | Works, [not yet used with real answers or starts](docs/PLAN.md#where-things-stand) |
+| T3 Code: see your agents, answer them, start new ones | Works, [answering not yet tried on a real question](docs/PLAN.md#where-things-stand) |
+| Dashboard: to-dos, agents, weather and news on one page | Works. The news needs a [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) relay |
 | Map: choose which agent gets which kind of work | Works |
-| Browser dashboard with Apollo tasks, agents, weather and optional CleanYourRoku feeds | Works |
 | TV dashboard on a Roku | Today and Agents cards verified on a Roku |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
 | Cloud assistants, through the same small public door | Planned |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
+
+![The Dashboard page: weather, today's to-dos, agent counts, markets, AI usage, scores and news.](docs/images/dashboard.png)
+
+<p>
+<img src="docs/images/phone-today.png" alt="The Today page on a phone, with a draft waiting for Start" width="260">
+<img src="docs/images/phone-agents.png" alt="The Agents page on a phone" width="260">
+</p>
+
+## Spread it over your devices
+
+One computer is enough. This is the setup it's designed around:
+
+| Device | Its job |
+|---|---|
+| A spare laptop that stays on | Runs the hub. [vm-it](https://github.com/npyrz/vm-it) is a handy way to look after it from elsewhere |
+| Your main computer | Runs your agents in T3 Code |
+| A laptop you carry | Runs agents too. A new one starts on whichever computer is on and has the project |
+| Phone | See what needs you, answer, press Start |
+| Roku TV | Shows today's to-dos and your agents |
+| Echo | Adds to-dos and drafts prompts by voice |
+
+[A whole setup](docs/whole-setup.md) explains how the parts fit, what keeps working when one is off, and how to start them with the computer.
 
 ## Start it
 
@@ -41,7 +68,7 @@ npm start
 2. Enter the code and choose a password.
 3. Type something into "Tell Apollo…" and press Enter. That's your first to-do.
 
-Press Ctrl+C in the window to stop it. Starting it automatically after a restart isn't covered yet.
+Press Ctrl+C in the window to stop it. To keep it running and start it with the computer, see [Start things by themselves](docs/whole-setup.md#start-things-by-themselves).
 
 ## Use it from your phone
 
@@ -66,7 +93,9 @@ Don't use `tailscale funnel` for the hub. That puts it on the public internet. O
 2. On that computer, download and build Apollo as above. You don't need `npm start` there.
 3. Save the text Apollo shows you as `~/.apollo/companion.toml`, and change the projects to your own.
 4. Run `npm run companion -- check`. It lists the agents it can see, without contacting the hub.
-5. Run `npm run companion` and leave it running.
+5. Run `npm run companion` and leave it running, or [start it at sign-in](docs/whole-setup.md#start-things-by-themselves).
+
+Do the same on every computer where you run agents. Each gets its own name and key.
 
 Then, in Apollo:
 
@@ -113,6 +142,8 @@ node front-door.mjs front-door.toml front-door.log
 To shut the door at once, run `npm run door-key -- off`. If you turn the skill off and on in the Alexa app, Amazon gives you a new ID, so repeat step 6.
 
 ## Choose who does what
+
+![The Map page: three kinds of work, each with the agent that gets it, above the wiki.](docs/images/map.png)
 
 The Map page decides which agent gets which kind of work. It's the file `routes.toml` in your wiki, so your agents can read the same rules. Following it is ordinary code and costs no tokens.
 
@@ -223,10 +254,11 @@ Forgot your password? Stop the hub, run `npm run reset-password`, and start it a
   |  to-dos, needs-you queue, jobs, history    |    |  2 paths only   |
   +------+----------------------+--------------+    +-----------------+
          |                      ^
-         v                      |  your desktop connects out to the hub
+         v                      |  your computers connect out to the hub
      TV dashboard        +------+-------------------+
-                         |  Companion (desktop)     |
-                         |  talks to T3 Code        |
+                         |  Companion, on each      |
+                         |  computer with agents.   |
+                         |  Talks to T3 Code        |
                          +--------------------------+
 ```
 
