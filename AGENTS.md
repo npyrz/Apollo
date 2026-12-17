@@ -42,6 +42,8 @@ Never write a real machine name, address, home path, email, account, project nam
 - A companion's key opens `/api/companion/` and nothing else.
 - The front door's key opens `/api/door/` and nothing else. Anything added there can be reached from the internet. It may add a suggestion or a draft, never accept or start one. Keep anything said, anything an assistant sends, and Amazon user IDs out of its log.
 - A public MCP path always asks for `mcp_key`. The listener on `tunnel_port` asks for none, so only OpenAI's tunnel may be pointed at it, never the link.
+- The TV feed crosses the home network unencrypted. Send only what has a widget in the saved arrangement, and never a draft's words.
+- The TV app draws the widgets, in [another repo](https://github.com/npyrz/CleanYourRoku). One it doesn't know makes it drop the whole arrangement, so ship a new widget there first and name the version in the README.
 - A phrase in `alexa/en-US.json` needs an answer in `alexa.ts`. While it's asking about a draft, treat whatever comes back as the answer: Amazon may take "add a button" for a to-do. The model has to be pasted into Amazon's console by hand.
 - Never run `t3 thread start` or `t3 thread send` for real to test something. Use the stand-in in `t3.test.ts`.
 - Live updates say that something changed, never what. The client fetches the new state, so a screen that was offline can't miss anything.

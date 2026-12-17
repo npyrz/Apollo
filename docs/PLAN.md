@@ -11,7 +11,7 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 | 1 | Clean slate | `apollo/1-clean-slate` | Built. Checked on Windows and Linux |
 | 2 | Hub, to-dos and wiki | `apollo/2-hub` | Built. Still to see: a real phone, over Tailscale |
 | 3 | T3 Code | `apollo/3-t3-code` | Built. Reading and starting have run against the real T3 Code. A Windows PC and a Mac have been connected at once. Still to see: a real answer, and an agent started on the Mac |
-| 4 | Dashboard and TV | `apollo/4-tv` | Browser dashboard and optional TV feed built. Cards verified on a Roku. Phone-to-TV updates, arranging the widgets and the Claude Duet and Dot widgets still need an on-device check |
+| 4 | Dashboard and TV | `apollo/4-tv` | Built. Today and Agents have been seen on a Roku, which now runs the TV app with the new widgets. Still to see there: arranging them, the two for Claude Duet and Dot, and a to-do ticked on the phone |
 | 5 | Cloud assistants: Dot and Duet | `apollo/5-cloud-assistants` | Built. On a real hub, Duet has read the list through the real link, and Dot through the tunnel. Each has suggested a to-do and drafted a prompt on a scratch hub. Still to see: those two on a real hub |
 | 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts. A real Echo has read the list. Still to see there: adding a to-do and drafting a prompt. Asking about agents isn't built |
 | 7 | Extras | | Planned |
@@ -68,6 +68,11 @@ optional relay connection supplies existing feeds, alongside live to-dos and
 agent status from Apollo. The Roku keeps its native dashboard as the default.
 A separate read-only listener can supply Apollo's own cards over HTTP. If that
 connection goes away, the Roku displays its original cards.
+
+The System page arranges the TV: seven boxes, and eleven widgets to choose from.
+There's no switch for Apollo's own. Taking a widget off does the same, and what
+it shows is then no longer sent. Claude Duet and Dot have one each, for what
+waits for you from that assistant and its to-dos on today's list.
 
 **Done when:** ticking a to-do on your phone updates the TV within a minute. Stopping the hub leaves the rest of the dashboard working.
 

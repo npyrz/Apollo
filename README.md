@@ -6,10 +6,10 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/today.png">
-  <img src="docs/images/demo.webp" alt="A demo. A prompt drafted through Alexa waits on the Today page. Pressing Start begins an agent, which asks a question, gets a typed answer and finishes.">
+  <img src="docs/images/demo.webp" alt="A demo. A to-do suggested by Claude Duet waits on the Today page, and shows on the TV. Then a prompt drafted through Alexa waits too. Pressing Start begins an agent, which asks a question, gets a typed answer and finishes.">
 </picture>
 
-<sub>Made with sample data. Alexa's part is described in the captions.</sub>
+<sub>Made with sample data. What you'd say to Claude Duet and Alexa is in the captions, and the TV is a Roku simulator. Skyline: [the Dronalist](https://commons.wikimedia.org/wiki/File:Aerial_views_at_sunrise_of_Chicago,_Illinois,_USA.webm), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), darkened.</sub>
 
 > **Early days.** Apollo is being built in stages. The table below says what works today.
 
@@ -25,7 +25,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Dashboard: to-dos, agents, weather and news on one page | Works. The news needs a [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) relay |
 | VMs: see whether your [vm-it](https://github.com/npyrz/vm-it) machines are up, and open them | Works |
 | Map: choose which agent gets which kind of work | Works |
-| TV dashboard on a Roku | Today and Agents cards verified on a Roku. Arranging the widgets is built, and tried only in a Roku simulator so far |
+| TV dashboard on a Roku | Today and Agents verified on a Roku. Arranging the widgets, and the two for Claude Duet and Dot, are built and [tried only in a Roku simulator so far](docs/PLAN.md#where-things-stand) |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
 | Claude Duet and OpenAI's Dot: read today's list, suggest to-dos, draft prompts for agents | Works, [suggesting and drafting tried only on made-up data](docs/PLAN.md#where-things-stand) |
 
@@ -34,7 +34,7 @@ The full order, and what counts as done for each stage, is in [docs/PLAN.md](doc
 ![The Dashboard page: weather, today's to-dos, agent counts, markets, AI usage, scores and news.](docs/images/dashboard.png)
 
 <p>
-<img src="docs/images/phone-today.png" alt="The Today page on a phone, with a draft waiting for Start" width="260">
+<img src="docs/images/phone-today.png" alt="The Today page on a phone, with a prompt from Dot and a suggestion from Claude Duet waiting" width="260">
 <img src="docs/images/phone-agents.png" alt="The Agents page on a phone" width="260">
 </p>
 
@@ -48,7 +48,7 @@ One computer is enough. This is the setup it's designed around:
 | Your main computer | Runs your agents in T3 Code |
 | A laptop you carry | Runs agents too. A new one starts on whichever computer is on and has the project |
 | Phone | See what needs you, answer, press Start |
-| Roku TV | Shows today's to-dos and your agents |
+| Roku TV | Shows today's to-dos, your agents, and what Claude Duet and Dot sent you |
 | Echo | Adds to-dos and drafts prompts by voice |
 
 [A whole setup](docs/whole-setup.md) explains how the parts fit, what keeps working when one is off, and how to start them with the computer.
@@ -159,7 +159,9 @@ This is optional. Claude Duet and OpenAI's Dot are assistants that run in someon
 
 Nothing they send takes effect by itself. A suggestion waits under "Needs you" until you press **Add to today**, and a draft until you press **Start**. Read a draft first. These assistants also read things like web pages, and words in those can change what they write.
 
-Both have been tried on made-up data, with Claude Pro and ChatGPT Plus. OpenAI's help pages list this for its business plans only, so Dot may stop working on a personal plan.
+A to-do you accept says who suggested it. If you have a Roku, [each can have a widget on the TV](#show-apollo-on-a-roku) with what it sent you.
+
+Both work with the plans they were tried on, Claude Pro and ChatGPT Plus. OpenAI's help pages list this for its business plans only, so Dot may stop working on a personal plan.
 
 You need a `front-door.toml`. If you don't have one, run `npm run door-key` on the hub's computer. If you don't use Alexa, delete its `[alexa]` section.
 
@@ -246,6 +248,10 @@ The weather icons are from CleanYourRoku. [CleanYourRoku license](packages/web/p
 
 ### Show Apollo on a Roku
 
+![The TV dashboard: weather, AI usage, today's to-dos, a card each for Claude Duet and Dot, stocks and agents, over a skyline](docs/images/tv.jpg)
+
+<sub>Sample data, in a Roku simulator. Skyline: [the Dronalist](https://commons.wikimedia.org/wiki/File:Aerial_views_at_sunrise_of_Chicago,_Illinois,_USA.webm), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), darkened.</sub>
+
 Use the Apollo-compatible build of [CleanYourRoku](https://github.com/npyrz/CleanYourRoku).
 Its dashboard shows open to-dos for Today, counts of working and waiting agents,
 and what Claude Duet and Dot sent you. News takes the place of the to-dos and
@@ -268,7 +274,8 @@ key = "REPLACE_WITH_GENERATED_KEY"
 ```
 
 Allow inbound TCP on that port from the Roku's address in the host firewall.
-Run `npm run tv` alongside the hub. In CleanYourRoku's private `.env`, set
+Run `npm run tv` alongside the hub, or
+[start it with the computer](docs/whole-setup.md#the-tv-feed). In CleanYourRoku's private `.env`, set
 `DASHBOARD_FEED_URL` to the full feed address
 (`http://<hub-lan-address>:8770/dashboard`) and `DASHBOARD_FEED_KEY` to the TV key
 without the word Bearer. Build and install the zip following the
@@ -302,6 +309,7 @@ This repo holds the app. Everything of yours is in `~/.apollo`, outside the repo
 | `apollo.db` | To-dos, devices, jobs, history, and a copy of your agents' status |
 | `backups/` | Daily copies of `apollo.db` |
 | `wiki/` | Your notes, and the Map |
+| `tv.toml` | If you use a Roku: the TV's key, and the two addresses |
 | `front-door.toml` | If you use Alexa, Duet or Dot: the front door's key, Claude's key, your skill's ID and your account's code |
 | `companion.toml` | On a computer with agents: its key and projects |
 | `companion-jobs/` | On a computer with agents: which jobs have run, so none runs twice |

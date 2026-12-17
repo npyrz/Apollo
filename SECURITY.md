@@ -24,6 +24,14 @@ It's early and hasn't had a security audit. These are the limits it's built arou
 - The hub can only ask it to start an agent in a project you listed, or to answer an open question. It checks every request itself.
 - What you type reaches T3 Code through its input, never as part of a command line.
 
+**The TV feed**
+
+- It's optional, off until you run it, and separate from the hub. It can read Apollo's data and change none of it.
+- It answers only the Roku's address, with the TV's key, and only with what the dashboard draws.
+- It goes over your home network unencrypted, because a Roku can't join a private one. Someone on that network could read it, and the key.
+- So only what has a widget on the TV is sent. Take a widget off in **Arrange** and its words stop leaving the hub's computer. A drafted prompt is never sent, only the name of its project.
+- Anyone in the room can read the TV. Duet and Dot write about your day, so think about who that is before you give them a widget.
+
 **VMs**
 
 - The hub asks each vm-it address you add whether it's up, every few seconds while a page that shows it is open. It sends no password or key, and keeps none.

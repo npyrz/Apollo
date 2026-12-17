@@ -8,7 +8,7 @@ Apollo works on one computer. This page shows it spread over a house: an old lap
 | Your main computer | Where your agents work | T3 Code and the companion |
 | A laptop you carry | Agents work here too, when it's awake | T3 Code and the companion |
 | Phone | See what needs you, answer, press Start | Only a browser |
-| Roku TV | Shows today's to-dos and your agents | [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) |
+| Roku TV | Shows today's to-dos, your agents, and what Duet and Dot sent | [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) |
 | Echo | Hears to-dos and drafts prompts | Nothing of yours. The skill runs on the spare laptop |
 
 [Claude Duet and OpenAI's Dot](../README.md#connect-claude-duet-and-dot) can read today's list and suggest things too. They run in the cloud, so they need nothing from you but the front door.
@@ -79,6 +79,20 @@ Register-ScheduledTask 'Apollo Hub' `
   -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
 ```
+
+### The TV feed
+
+Only if you [show Apollo on a Roku](../README.md#show-apollo-on-a-roku). On Windows, use the hub's commands above with three changes:
+
+| Instead of | Write |
+|---|---|
+| `'Apollo Hub'` | `'Apollo TV Feed'` |
+| `hub.log` | `tv.log` |
+| `main.js start` | `tv-main.js` |
+
+Keep the 5-minute trigger. The feed listens on your home network's address, so it can't start before the Wi-Fi is up, and after a restart its first try often fails. Until the next one, the TV shows news instead of your to-dos.
+
+On a Mac or Linux, copy the hub's file the same way, with another label or name. It runs `packages/hub/dist/tv-main.js` without `start`. Both already try again when a start fails.
 
 ### The tunnel for Dot, on Windows
 
@@ -180,6 +194,10 @@ For the companion, use `packages/companion/dist/main.js` without `start`.
 
 ### After an update
 
-Run `git pull`, `npm install` and `npm run build`, then restart each part. Update the hub first. It keeps a daily copy of your data in `~/.apollo/backups`.
+Run `git pull`, `npm install` and `npm run build`, then restart each part. Update the hub first. It keeps a daily copy of your data in `~/.apollo/backups`. If you use the TV feed, restart it right after the hub, because the two share that data.
+
+**On Windows, stopping a task can leave its `node.exe` running,** and the new version then can't start. Restarting the computer clears that up.
+
+The TV app updates separately. Before you put a new kind of widget on the TV, [install the version that knows it](../README.md#show-apollo-on-a-roku). An older one goes back to its usual arrangement.
 
 If you use the front door, copy the new `front-door.mjs` to its folder. The link isn't part of `npm run build`, so build that again too when `packages/front-door/link` has changed.
