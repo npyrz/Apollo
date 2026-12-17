@@ -25,7 +25,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Dashboard: to-dos, agents, weather and news on one page | Works. The news needs a [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) relay |
 | VMs: see whether your [vm-it](https://github.com/npyrz/vm-it) machines are up, and open them | Works |
 | Map: choose which agent gets which kind of work | Works |
-| TV dashboard on a Roku | Today and Agents cards verified on a Roku |
+| TV dashboard on a Roku | Today and Agents cards verified on a Roku. Arranging the widgets is built, and tried only in a Roku simulator so far |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
 | Cloud assistants such as Dot and Duet, through the same small public door | Planned |
 
@@ -234,6 +234,16 @@ Keep the zip private because it contains the TV key.
 In Apollo, open **System** and turn off **Show to-dos and agents on TV** to bring
 back Roku's news cards. Turn it back on to restore Apollo's cards. The Roku
 will update after it polls again.
+
+**Arrange** in the same place opens the TV in small. Drag the widgets around, or
+tap one and then tap where it goes, take some off, add others, and press **Save**.
+The dashboard on the TV changes within half a minute. This needs CleanYourRoku
+1.1.23 or newer on the TV. Older versions keep their usual arrangement.
+
+![The Arrange popup: the TV's seven boxes with a widget in each, and the ones left out below](docs/images/tv-arrange.png)
+
+The seven boxes themselves can't move, because their frosted glass is part of the
+Roku's background video. An empty box stays a blank pane of glass.
 
 ## What stays private
 
