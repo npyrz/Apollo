@@ -155,6 +155,55 @@ export interface DoorProjects {
   projects: string[];
 }
 
+/**
+ * Colours a light can be set to, by name. These are the names the default
+ * Tuya provider (in the hub) and Alexa both use; a custom lights provider
+ * gets the same names and answers status in the same words.
+ */
+export const LIGHT_COLORS = [
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "cyan",
+  "blue",
+  "purple",
+  "magenta",
+  "pink",
+  "white",
+] as const;
+export type LightColor = (typeof LIGHT_COLORS)[number];
+
+/** What a light is doing now, in words anyone can use. No ids or keys in here. */
+export interface LightState {
+  /** False until a provider is set up. `problem` says what's missing. */
+  configured: boolean;
+  /** The provider in use: "tuya" (the default), "command", or your own name. */
+  provider: string;
+  on: boolean | null;
+  /** A name from LIGHT_COLORS, or null when it can't be told. */
+  color: string | null;
+  /** 1-100, or null when the light doesn't say. */
+  brightness: number | null;
+  /** "colour", "white", … only when the light reports one. */
+  mode: string | null;
+  /**
+   * True when anyone (Alexa, or the Discord bot sharing the same lock) may
+   * change the lights. False locks them to the signed-in web app. This is
+   * the same lock discord-lights keeps in its state file.
+   */
+  publicAccess: boolean;
+  /** Why the light couldn't be reached, in words for a person. */
+  problem: string | null;
+}
+
+/** A change to make to a light. At least one field is needed. */
+export interface LightControl {
+  power?: boolean;
+  color?: LightColor;
+  brightness?: number;
+}
+
 export interface SessionInfo {
   /** False until someone has chosen a password. */
   setUp: boolean;

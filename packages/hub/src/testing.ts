@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, type Config } from "./config.js";
 import { startHub, type Hub } from "./hub.js";
+import type { DatabaseSync } from "node:sqlite";
+import type { Lights } from "./lights.js";
 
 export const PASSWORD = "a long enough password";
 
@@ -29,12 +31,13 @@ export interface TestHub {
 
 export async function testHub(
   change: (config: Config) => void = () => {},
+  lights?: (db: DatabaseSync) => Lights,
 ): Promise<TestHub> {
   const home = mkdtempSync(join(tmpdir(), "apollo-hub-"));
   const config = { ...loadConfig(home), port: 0 };
   change(config);
   const clock = { time: new Date("2026-03-10T15:00:00Z") };
-  let hub = await startHub(config, () => new Date(clock.time));
+  let hub = await startHub(config, () => new Date(clock.time), lights);
   let cookie = "";
 
   const call: TestHub["call"] = async (method, path, body, headers = {}) => {
@@ -81,7 +84,7 @@ export async function testHub(
     },
     restart: async () => {
       await hub.close();
-      hub = await startHub(config, () => new Date(clock.time));
+      hub = await startHub(config, () => new Date(clock.time), lights);
     },
     remove: async () => {
       await hub.close();
