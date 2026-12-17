@@ -49,6 +49,7 @@ const forecast = z.object({
     time: z.array(z.iso.datetime({ local: true, precision: -1 })),
     temperature_2m: z.array(z.number().nullable()),
     weather_code: z.array(z.number().nullable()),
+    is_day: z.array(z.literal([0, 1]).nullable()).optional(),
   }),
 });
 
@@ -63,11 +64,11 @@ function display(feed: DashboardFeed, raw: unknown): DashboardCard[] {
     {
       title: allowance
         ? (row.label ?? row.title)
-        : quote
+        : quote || feed === "scores"
           ? (row.sym ?? row.title)
           : row.title,
       detail: quote
-        ? (row.name ?? row.detail ?? "")
+        ? (row.detail ?? row.name ?? "")
         : feed === "scores"
           ? [row.league, row.status].filter(Boolean).join(" · ") ||
             row.detail ||
@@ -145,9 +146,10 @@ export class DashboardSources {
     this.panelData = cached(async () => {
       const relay = config.relay;
       if (!relay) return null;
-      const raw = panel.parse(
-        await json(new URL(`/panel/${relay.key}`, relay.origin)),
-      );
+      const url = new URL(`/panel/${relay.key}`, relay.origin);
+      if (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))
+        url.searchParams.set("viewer", "dashboard");
+      const raw = panel.parse(await json(url));
       const feeds: DashboardData["feeds"] = {};
       for (const name of dashboardFeeds) {
         const feed = envelope.safeParse(raw[name]);
@@ -170,7 +172,7 @@ export class DashboardSources {
         longitude: String(location.longitude),
         current: "temperature_2m,apparent_temperature,weather_code,is_day",
         daily: "temperature_2m_min,temperature_2m_max",
-        hourly: "temperature_2m,weather_code",
+        hourly: "temperature_2m,weather_code,is_day",
         forecast_hours: "6",
         forecast_days: "1",
         temperature_unit: location.unit === "F" ? "fahrenheit" : "celsius",
@@ -189,9 +191,10 @@ export class DashboardSources {
         forecast: hourly.time.slice(0, 6).flatMap((time, i) => {
           const temperature = hourly.temperature_2m[i];
           const code = hourly.weather_code[i];
+          const day = (hourly.is_day?.[i] ?? current.is_day) === 1;
           return temperature == null || code == null
             ? []
-            : [{ time: time.slice(11, 16), temperature, code }];
+            : [{ time: time.slice(11, 16), temperature, code, day }];
         }),
       };
     }, 300_000);

@@ -114,7 +114,8 @@
   gap: 12px;
 }
 
-.dashboard-heading a {
+.dashboard-heading a,
+.dashboard-credit {
   font-size: 13px;
   color: var(--soft);
 }
