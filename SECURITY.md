@@ -28,8 +28,8 @@ It's early and hasn't had a security audit. These are the limits it's built arou
 
 - It's optional, and nothing of Apollo is on the public internet without it. It has no key until you make one.
 - It answers one path, and only if Amazon signed the request in the last few minutes, for your skill and your Amazon account.
-- Its key can read the words of today's unfinished to-dos and add one. It can't change or delete a to-do, see agents, or draft work for them. `npm run door-key -- off` cancels it at once.
-- Anyone who can talk to your Echo can do those two things.
+- Its key can read the words of today's unfinished to-dos, add one, list the names of your projects, and save a draft for an agent. It can't change or delete a to-do, see your agents, or see, start or discard a draft. `npm run door-key -- off` cancels it at once.
+- Anyone who can talk to your Echo can do those things. A draft does nothing until you press Start, so read one marked "from Alexa" before you do.
 - What you say is kept out of its log. Amazon keeps its own voice history, which you can delete in the Alexa app.
 - It runs on the hub's computer, so run it as an account that can't open your files. If it were broken into, it could still connect to other programs listening on that computer.
 

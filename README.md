@@ -19,7 +19,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | T3 Code: see your agents, answer them, start new ones | Works, [not yet used with real answers or starts](docs/PLAN.md#where-things-stand) |
 | Map: choose which agent gets which kind of work | Works |
 | TV dashboard on a Roku | Built. On-device verification pending |
-| Alexa: add to-dos and hear today's list | Built, [not yet used on a real Echo](docs/PLAN.md#where-things-stand) |
+| Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
 | Cloud assistants, through the same small public door | Planned |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
@@ -81,12 +81,16 @@ This is optional, and free. It uses an Alexa skill of your own that only your Am
 
 - "Alexa, ask Apollo Desk to add call the dentist."
 - "Alexa, ask Apollo Desk what's on my list."
+- "Alexa, ask Apollo Desk to draft a prompt for Recipes." It asks what the prompt should say.
+- "Alexa, ask Apollo Desk to have an agent fix the menu."
 - "Alexa, open Apollo Desk", then keep talking.
 
-Alexa lives in Amazon's cloud, so something has to be reachable from the internet. That's the front door, a separate program that answers only Amazon's signed requests from your account. Its key for the hub can read today's to-dos and add one. The hub itself stays private.
+A prompt waits under "Needs you", where you can fix anything Alexa misheard. Nothing runs until you press **Start**.
+
+Alexa lives in Amazon's cloud, so something has to be reachable from the internet. That's the front door, a separate program that answers only Amazon's signed requests from your account. Its key for the hub can read and add to-dos, list your projects and save a draft. The hub itself stays private.
 
 1. On the hub's computer, run `npm run door-key`. It makes `~/.apollo/front-door.toml`.
-2. In the [Alexa developer console](https://developer.amazon.com/alexa/console/ask), create a skill: custom model, your own hosting. Use the same Amazon account as your Echo. Under **JSON Editor**, paste [`en-US.json`](packages/front-door/alexa/en-US.json), then build it.
+2. In the [Alexa developer console](https://developer.amazon.com/alexa/console/ask), create a skill: custom model, your own hosting. Use the same Amazon account as your Echo. Under **JSON Editor**, paste [`en-US.json`](packages/front-door/alexa/en-US.json), then build it. Drafts need [T3 Code connected](#connect-t3-code) first. If Alexa mishears a project's name, add it to the `PROJECT` slot type.
 3. Copy the skill ID from the **Endpoint** page into `front-door.toml`, and run `npm run front-door`.
 4. Give the front door a public address. Amazon only accepts port 443. The [link](packages/front-door/link/main.go) makes one with Tailscale Funnel and needs [Go](https://go.dev) to build. Turn on HTTPS certificates and Funnel for your Tailscale network first. Its first run writes a Tailscale sign-in address to `funnel.log`. It quits if it isn't connected in 90 seconds, so run it again after signing in:
 

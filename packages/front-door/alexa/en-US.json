@@ -5,7 +5,12 @@
       "intents": [
         {
           "name": "AddTodoIntent",
-          "slots": [{ "name": "item", "type": "AMAZON.SearchQuery" }],
+          "slots": [
+            {
+              "name": "item",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
           "samples": [
             "add {item}",
             "add {item} to my list",
@@ -41,14 +46,139 @@
             "read today's list"
           ]
         },
-        { "name": "AMAZON.HelpIntent", "samples": [] },
-        { "name": "AMAZON.StopIntent", "samples": [] },
-        { "name": "AMAZON.CancelIntent", "samples": [] },
-        { "name": "AMAZON.NoIntent", "samples": [] },
-        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
-        { "name": "AMAZON.FallbackIntent", "samples": [] }
+        {
+          "name": "DraftPromptIntent",
+          "slots": [
+            {
+              "name": "project",
+              "type": "PROJECT",
+              "samples": [
+                "{project}",
+                "for {project}",
+                "it's for {project}",
+                "the {project} project"
+              ]
+            },
+            {
+              "name": "prompt",
+              "type": "AMAZON.SearchQuery",
+              "samples": [
+                "{prompt}",
+                "it should say {prompt}",
+                "tell it to {prompt}"
+              ]
+            }
+          ],
+          "samples": [
+            "draft a prompt",
+            "draft a prompt for {project}",
+            "draft a prompt to {prompt}",
+            "draft a prompt that says {prompt}",
+            "write a prompt",
+            "write a prompt for {project}",
+            "start a prompt",
+            "new prompt",
+            "new prompt for {project}",
+            "prompt an agent",
+            "have an agent {prompt}",
+            "ask an agent to {prompt}",
+            "tell an agent to {prompt}",
+            "ask my agent to {prompt}",
+            "tell my agent to {prompt}"
+          ]
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        }
       ],
-      "types": []
-    }
+      "types": [
+        {
+          "name": "PROJECT",
+          "values": [
+            {
+              "name": {
+                "value": "apollo"
+              }
+            },
+            {
+              "name": {
+                "value": "recipes"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "dialog": {
+      "delegationStrategy": "SKILL_RESPONSE",
+      "intents": [
+        {
+          "name": "DraftPromptIntent",
+          "confirmationRequired": false,
+          "prompts": {},
+          "slots": [
+            {
+              "name": "project",
+              "type": "PROJECT",
+              "confirmationRequired": false,
+              "elicitationRequired": true,
+              "prompts": {
+                "elicitation": "Ask.Project"
+              }
+            },
+            {
+              "name": "prompt",
+              "type": "AMAZON.SearchQuery",
+              "confirmationRequired": false,
+              "elicitationRequired": true,
+              "prompts": {
+                "elicitation": "Ask.Prompt"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "prompts": [
+      {
+        "id": "Ask.Project",
+        "variations": [
+          {
+            "type": "PlainText",
+            "value": "Which project is it for?"
+          }
+        ]
+      },
+      {
+        "id": "Ask.Prompt",
+        "variations": [
+          {
+            "type": "PlainText",
+            "value": "What should the prompt say?"
+          }
+        ]
+      }
+    ]
   }
 }

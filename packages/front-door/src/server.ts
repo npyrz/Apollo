@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import type { IncomingHttpHeaders } from "node:http";
 import { z } from "zod";
 import { alexaRequest, HUB_PROBLEM, reply, type Reply } from "./alexa.js";
-import type { TodoList } from "./hub.js";
+import type { DoorHub } from "./hub.js";
 
 /** Throws unless Amazon signed exactly this text, a moment ago. */
 export type Verify = (
@@ -19,7 +19,7 @@ export interface DoorParts {
   skillId: string;
   account: string;
   verify: Verify;
-  hub: TodoList;
+  hub: DoorHub;
   /** Never given anything that was said, or anything on the list. */
   log: (line: string) => void;
 }
@@ -75,8 +75,8 @@ export function buildDoor(parts: DoorParts): FastifyInstance {
       return envelope(await reply(parsed.data, hub));
     } catch (e) {
       log(`the hub didn't answer: ${(e as Error).message}`);
-      const kind = name === "AddTodoIntent" ? "add" : "read";
-      return envelope({ say: HUB_PROBLEM[kind] });
+      const saving = name === "AddTodoIntent" || name === "DraftPromptIntent";
+      return envelope({ say: HUB_PROBLEM[saving ? "save" : "read"] });
     }
   });
 
@@ -89,14 +89,37 @@ export function buildDoor(parts: DoorParts): FastifyInstance {
   return app;
 }
 
-function envelope({ say, listenFor }: Reply) {
+function envelope({ say, listenFor, asking }: Reply) {
   const speech = (text: string) => ({ type: "PlainText", text });
   return {
     version: "1.0",
+    // Amazon hands this back with the next thing said. Leaving it out keeps the
+    // old value, so a finished draft has to be cleared, or the next to-do would
+    // be taken for an answer about it.
+    sessionAttributes: { draft: asking?.draft ?? null },
     response: {
+      ...(asking ? { directives: [elicit(asking)] } : {}),
       ...(say ? { outputSpeech: speech(say) } : {}),
       ...(listenFor ? { reprompt: { outputSpeech: speech(listenFor) } } : {}),
       shouldEndSession: listenFor === undefined,
+    },
+  };
+}
+
+/** Tells Amazon to expect an answer to our question, rather than a command. */
+function elicit({ slot, draft }: NonNullable<Reply["asking"]>) {
+  const known = (name: "project" | "prompt") => ({
+    name,
+    confirmationStatus: "NONE",
+    ...(draft[name] === undefined ? {} : { value: draft[name] }),
+  });
+  return {
+    type: "Dialog.ElicitSlot",
+    slotToElicit: slot,
+    updatedIntent: {
+      name: "DraftPromptIntent",
+      confirmationStatus: "NONE",
+      slots: { project: known("project"), prompt: known("prompt") },
     },
   };
 }

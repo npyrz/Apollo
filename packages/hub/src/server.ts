@@ -2,10 +2,12 @@
 import {
   MAX_LAST_MESSAGE,
   MAX_PROMPT_LENGTH,
+  MAX_SPOKEN_PROMPT_LENGTH,
   MAX_TODO_LENGTH,
   MIN_PASSWORD_LENGTH,
   readCommand,
   SLUG,
+  type DoorProjects,
   type DoorTodos,
   type HubState,
   type SessionInfo,
@@ -428,7 +430,8 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     },
   );
 
-  // The front door. Only words go out, with no ids, so it can't change a to-do.
+  // The front door. Only words go out, with no ids, so it can't change a to-do,
+  // and it can't see, start or discard a draft.
 
   app.get("/api/door/todos", (): DoorTodos => ({
     today: todos
@@ -444,6 +447,25 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     // Added as it is, never read as a command: "ask …" must not make a draft.
     todos.add(body.text, "today", "Alexa", body.id as UUID);
     live.changed();
+    return ok;
+  });
+
+  app.get("/api/door/projects", (): DoorProjects => ({
+    projects: agents.projects(),
+  }));
+
+  // A draft waits under "Needs you". Only a person pressing Start runs it.
+  app.post("/api/door/drafts", (request, reply) => {
+    const body = z
+      .strictObject({
+        id: z.uuid(),
+        project: z.string().max(80),
+        text: z.string().trim().min(1).max(MAX_SPOKEN_PROMPT_LENGTH),
+      })
+      .parse(request.body);
+    if (!agents.projects().includes(body.project))
+      return reply.code(409).send({ error: "There's no project called that." });
+    agents.addDraft(body.project, body.text, "Alexa", body.id);
     return ok;
   });
 

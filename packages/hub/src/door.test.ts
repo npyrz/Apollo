@@ -62,11 +62,13 @@ describe("the front door's key", () => {
     ["PATCH", "/api/todos/x"],
     ["POST", "/api/computers"],
     ["POST", "/api/drafts/x/start"],
+    ["DELETE", "/api/drafts/x"],
+    ["POST", "/api/jobs/x/redraft"],
     ["POST", "/api/threads/x/answer"],
     ["GET", "/api/companion/orders"],
     ["POST", "/api/companion/report"],
   ] as const)("doesn't open %s %s", async (method, path) => {
-    const body = method === "GET" ? undefined : {};
+    const body = method === "GET" || method === "DELETE" ? undefined : {};
     const r = await t.call(method, path, body, as(makeKey()));
     expect(r.status).toBe(401);
   });
@@ -78,6 +80,11 @@ describe("the front door's key", () => {
     const { key } = (await t.call("POST", "/api/computers", { name: "Desk" }))
       .body;
     expect((await read(key)).status).toBe(401);
+    const draft = { id: randomUUID(), project: "Recipes", text: "hi" };
+    for (const headers of [as(key), {}]) {
+      const r = await t.call("POST", "/api/door/drafts", draft, headers);
+      expect(r.status).toBe(401);
+    }
   });
 });
 
@@ -131,5 +138,48 @@ describe("to-dos through the front door", () => {
     expect((await add(key, "  ")).status).toBe(400);
     expect((await add(key, "x".repeat(501))).status).toBe(400);
     expect((await add(key, "milk", "not-an-id")).status).toBe(400);
+  });
+});
+
+describe("drafts through the front door", () => {
+  let key: string;
+  beforeEach(async () => {
+    await t.signIn();
+    key = makeKey();
+    const computer = (await t.call("POST", "/api/computers", { name: "Desk" }))
+      .body;
+    await t.call(
+      "POST",
+      "/api/companion/report",
+      { problem: null, projects: ["Recipes"], threads: [], results: [] },
+      as(computer.key),
+    );
+  });
+  const state = async () => (await t.call("GET", "/api/state")).body;
+  const draft = (project: string, text: string, id: string = randomUUID()) =>
+    t.call("POST", "/api/door/drafts", { id, project, text }, as(key));
+
+  it("waits for a person, and starts nothing", async () => {
+    const id = randomUUID();
+    expect((await draft("Recipes", "fix the menu", id)).body).toEqual({
+      ok: true,
+    });
+    // Amazon sent it twice.
+    expect((await draft("Recipes", "fix the menu", id)).status).toBe(200);
+    const { drafts, jobs } = await state();
+    expect(drafts).toMatchObject([
+      { project: "Recipes", text: "fix the menu", from: "Alexa" },
+    ]);
+    expect(drafts).toHaveLength(1);
+    expect(jobs).toEqual([]);
+  });
+
+  it("is only for projects your computers have", async () => {
+    const r = await t.call("GET", "/api/door/projects", undefined, as(key));
+    expect(r.body).toEqual({ projects: ["Recipes"] });
+    expect((await draft("Garden", "water it")).status).toBe(409);
+    expect((await draft("Recipes", " ")).status).toBe(400);
+    expect((await draft("Recipes", "x".repeat(2001))).status).toBe(400);
+    expect((await state()).drafts).toEqual([]);
   });
 });

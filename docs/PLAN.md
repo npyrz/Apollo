@@ -13,7 +13,7 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 | 3 | T3 Code | `apollo/3-t3-code` | Built. Reading has run against the real T3 Code. Still to see: a real answer and a real start |
 | 4 | TV | `apollo/4-tv` | Feed and dashboard cards built. On-device verification pending |
 | 5 | Cloud assistants | | Planned |
-| 6 | Alexa | `apollo/6-alexa` | Built: adding to-dos and reading today's list. Still to see: those two on a real Echo. Asking about agents isn't built |
+| 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts. A real Echo has read the list. Still to see there: adding a to-do and drafting a prompt. Asking about agents isn't built |
 | 7 | Extras | | Planned |
 
 ## Rules that don't change
@@ -67,7 +67,7 @@ The same front door as Alexa, with a second path. It has two tools, read today's
 
 ### 6. Alexa
 
-The front door: a separate process with its own limited key, and the only part on the public internet. It came before stage 5 because Alexa was ready first. Fixed phrases such as "add milk to my list" and "what's on my list", then "what are my agents doing".
+The front door: a separate process with its own limited key, and the only part on the public internet. It came before stage 5 because Alexa was ready first. Fixed phrases such as "add milk to my list" and "what's on my list", and "draft a prompt for Recipes", then "what are my agents doing".
 
 **Done when:** every reply arrives within Alexa's 8-second limit. An unsigned request is refused.
 

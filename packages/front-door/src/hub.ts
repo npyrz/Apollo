@@ -1,19 +1,25 @@
-import type { DoorTodos } from "@apollo-hub/shared";
+import type { DoorProjects, DoorTodos } from "@apollo-hub/shared";
 import { z } from "zod";
 
 /** Alexa gives up after 8 seconds, and Amazon's own checks use some of them. */
 const TIMEOUT_MS = 3_000;
 
 const todos = z.object({ today: z.array(z.string()) });
+const projects = z.object({ projects: z.array(z.string()) });
 
-/** The two things the front door may ask of the hub. */
-export interface TodoList {
+/**
+ * Everything the front door may ask of the hub. Sending the same `id` again
+ * adds nothing.
+ */
+export interface DoorHub {
   today(): Promise<string[]>;
-  /** Sending the same `id` again adds nothing. */
   add(id: string, text: string): Promise<void>;
+  projects(): Promise<string[]>;
+  /** Waits for a person to press Start. Nothing here can start an agent. */
+  draft(id: string, project: string, text: string): Promise<void>;
 }
 
-export class HubClient implements TodoList {
+export class HubClient implements DoorHub {
   constructor(
     private readonly address: string,
     private readonly key: string,
@@ -21,20 +27,37 @@ export class HubClient implements TodoList {
   ) {}
 
   async today(): Promise<string[]> {
-    const body: DoorTodos = todos.parse(await this.call());
+    const body: DoorTodos = todos.parse(await this.get("todos"));
     return body.today;
   }
 
   async add(id: string, text: string): Promise<void> {
-    await this.call({
+    await this.post("todos", { id, text });
+  }
+
+  async projects(): Promise<string[]> {
+    const body: DoorProjects = projects.parse(await this.get("projects"));
+    return body.projects;
+  }
+
+  async draft(id: string, project: string, text: string): Promise<void> {
+    await this.post("drafts", { id, project, text });
+  }
+
+  private get(path: string): Promise<unknown> {
+    return this.call(path, {});
+  }
+
+  private post(path: string, body: unknown): Promise<unknown> {
+    return this.call(path, {
       method: "POST",
-      body: JSON.stringify({ id, text }),
+      body: JSON.stringify(body),
       headers: { "content-type": "application/json" },
     });
   }
 
-  private async call(init: RequestInit = {}): Promise<unknown> {
-    const response = await fetch(`${this.address}/api/door/todos`, {
+  private async call(path: string, init: RequestInit): Promise<unknown> {
+    const response = await fetch(`${this.address}/api/door/${path}`, {
       ...init,
       headers: { ...init.headers, authorization: `Bearer ${this.key}` },
       // Following one would hand the key to another address.
