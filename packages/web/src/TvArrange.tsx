@@ -154,6 +154,7 @@ export function TvArrange({
         "/system/tv/layout",
         { layout },
       );
+      dialog.current?.close(); // gives the keyboard back to the Arrange button
       onSaved(reply.layout);
     } catch (error) {
       setProblem(message(error));
