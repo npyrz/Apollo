@@ -1,18 +1,22 @@
 /** The command line: start the hub, check the wiki, reset the password. */
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { Auth } from "./auth.js";
 import { loadConfig, SetupError } from "./config.js";
 import { openDb } from "./db.js";
+import { Door } from "./door.js";
 import { startHub } from "./hub.js";
 import { Wiki } from "./wiki.js";
 
 const HELP = `Usage:
   npm start                     Start the hub
   npm run wiki:check            Check the wiki for broken links, long pages and keys
+  npm run door-key              Make a key for the front door, and cancel the old one
+  npm run door-key -- <file>    The same, saved somewhere other than ~/.apollo
+  npm run door-key -- off       Cancel the key, which shuts the front door
   npm run reset-password        Forget the password and sign every device out
 `;
 
-async function main(command: string): Promise<number> {
+async function main(command: string, option?: string): Promise<number> {
   const config = loadConfig();
   switch (command) {
     case "start": {
@@ -40,6 +44,22 @@ async function main(command: string): Promise<number> {
       );
       return problems.length === 0 ? 0 : 1;
     }
+    case "door-key": {
+      const db = openDb(join(config.home, "apollo.db"));
+      const file = resolve(option ?? join(config.home, "front-door.toml"));
+      try {
+        if (option === "off") new Door(db).forgetKey();
+        else new Door(db).makeKey(file, config.port);
+      } finally {
+        db.close();
+      }
+      console.log(
+        option === "off"
+          ? "The front door's key no longer works."
+          : `Saved a new key in ${file}. Restart the front door to use it.`,
+      );
+      return 0;
+    }
     case "reset-password": {
       const db = openDb(join(config.home, "apollo.db"));
       new Auth(db, () => new Date()).forget();
@@ -56,7 +76,7 @@ async function main(command: string): Promise<number> {
 }
 
 try {
-  process.exitCode = await main(process.argv[2] ?? "start");
+  process.exitCode = await main(process.argv[2] ?? "start", process.argv[3]);
 } catch (e) {
   if (!(e instanceof SetupError)) throw e;
   console.error(e.message);

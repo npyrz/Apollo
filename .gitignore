@@ -8,6 +8,7 @@ Thumbs.db
 # Your own setup never belongs in this repo. It lives in ~/.apollo.
 config.toml
 companion.toml
+front-door.toml
 *.db
 *.db-shm
 *.db-wal
@@ -17,3 +18,7 @@ companion.toml
 .vscode/
 .idea/
 CLAUDE.md
+
+# The built link.
+packages/front-door/link/link
+packages/front-door/link/*.exe

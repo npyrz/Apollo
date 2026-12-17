@@ -20,9 +20,9 @@ import {
   type Thread,
   type ThreadReport,
 } from "@apollo-hub/shared";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { hashToken } from "./auth.js";
+import { bearerHash, hashToken, newKey } from "./auth.js";
 import { inTransaction } from "./db.js";
 import type { History } from "./history.js";
 import type { StartableAgent } from "./map.js";
@@ -93,7 +93,7 @@ export class Agents {
       .get(name);
     if (taken) throw new Refusal(409, `You already have one called ${name}.`);
     const id = randomUUID();
-    const key = `apollo_${randomBytes(32).toString("base64url")}`;
+    const key = newKey();
     this.db
       .prepare("INSERT INTO computers (id, name, key_hash) VALUES (?, ?, ?)")
       .run(id, name, hashToken(key));
@@ -113,11 +113,11 @@ export class Agents {
   }
 
   checkKey(header: string | undefined): string | undefined {
-    const key = /^Bearer (apollo_[\w-]+)$/.exec(header ?? "")?.[1];
-    if (!key) return undefined;
+    const hash = bearerHash(header);
+    if (!hash) return undefined;
     const row = this.db
       .prepare("SELECT id FROM computers WHERE key_hash = ?")
-      .get(hashToken(key));
+      .get(hash);
     return row && String(row["id"]);
   }
 

@@ -19,8 +19,8 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | T3 Code: see your agents, answer them, start new ones | Works, [not yet used with real answers or starts](docs/PLAN.md#where-things-stand) |
 | Map: choose which agent gets which kind of work | Works |
 | TV dashboard on a Roku | Built. On-device verification pending |
-| Cloud assistants, through one small public door | Planned |
-| Alexa | Planned |
+| Alexa: add to-dos and hear today's list | Built, [not yet used on a real Echo](docs/PLAN.md#where-things-stand) |
+| Cloud assistants, through the same small public door | Planned |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
 
@@ -55,7 +55,7 @@ The hub only listens on its own computer, so nothing else can reach it until you
    ```
 3. Open the address on your phone. Use "Add to Home Screen" to keep it like an app.
 
-Don't use `tailscale funnel`. That puts it on the public internet.
+Don't use `tailscale funnel` for the hub. That puts it on the public internet. Only the [front door](#connect-alexa) belongs there.
 
 ## Connect T3 Code
 
@@ -74,6 +74,38 @@ Then, in Apollo:
 - **That computer is asleep.** The job waits and runs once when it's back. You can cancel it until then.
 
 Two limits come from T3 Code's own command. It doesn't pass on a question's exact wording or choices, so Apollo shows the agent's last message and a link. And agents run with whatever access T3 Code gives them, which Apollo can't narrow.
+
+## Connect Alexa
+
+This is optional, and free. It uses an Alexa skill of your own that only your Amazon account can use.
+
+- "Alexa, ask Apollo Desk to add call the dentist."
+- "Alexa, ask Apollo Desk what's on my list."
+- "Alexa, open Apollo Desk", then keep talking.
+
+Alexa lives in Amazon's cloud, so something has to be reachable from the internet. That's the front door, a separate program that answers only Amazon's signed requests from your account. Its key for the hub can read today's to-dos and add one. The hub itself stays private.
+
+1. On the hub's computer, run `npm run door-key`. It makes `~/.apollo/front-door.toml`.
+2. In the [Alexa developer console](https://developer.amazon.com/alexa/console/ask), create a skill: custom model, your own hosting. Use the same Amazon account as your Echo. Under **JSON Editor**, paste [`en-US.json`](packages/front-door/alexa/en-US.json), then build it.
+3. Copy the skill ID from the **Endpoint** page into `front-door.toml`, and run `npm run front-door`.
+4. Give the front door a public address. Amazon only accepts port 443. The [link](packages/front-door/link/main.go) makes one with Tailscale Funnel and needs [Go](https://go.dev) to build. Turn on HTTPS certificates and Funnel for your Tailscale network first. Its first run writes a Tailscale sign-in address to `funnel.log`. It quits if it isn't connected in 90 seconds, so run it again after signing in:
+
+   ```bash
+   cd packages/front-door/link
+   go build -o link .        # link.exe on Windows
+   ./link -dir ~/apollo-link
+   ```
+
+5. Put that address, ending in `/alexa`, on the **Endpoint** page. For the certificate, choose the one from a trusted certificate authority.
+6. Turn on testing for **Development**, and say "Alexa, open Apollo Desk". It's refused, and the front door's window shows a 64-character code. Put that in `account` and restart the front door.
+
+**Run both under an account that can't open your files.** Give that account its own folder holding Node, `packages/front-door/dist/front-door.mjs`, the link and `front-door.toml`. It needs nothing else from this repo:
+
+```bash
+node front-door.mjs front-door.toml front-door.log
+```
+
+To shut the door at once, run `npm run door-key -- off`. If you turn the skill off and on in the Alexa app, Amazon gives you a new ID, so repeat step 6.
 
 ## Choose who does what
 
@@ -130,6 +162,7 @@ This repo holds the app. Everything of yours is in `~/.apollo`, outside the repo
 | `apollo.db` | To-dos, devices, jobs, history, and a copy of your agents' status |
 | `backups/` | Daily copies of `apollo.db` |
 | `wiki/` | Your notes, and the Map |
+| `front-door.toml` | If you use Alexa: its key, your skill's ID and your account's code |
 | `companion.toml` | On a computer with agents: its key and projects |
 | `companion-jobs/` | On a computer with agents: which jobs have run, so none runs twice |
 | `header.jpg` | Optional. A picture for the top of the Today page |
