@@ -20,6 +20,9 @@ function door(change: Partial<DoorParts> = {}) {
     hub: {
       today: async () => list,
       add: async (_id, text) => void list.push(text),
+      projects: async () => ["Recipes"],
+      draft: async (_id, project, text) =>
+        void list.push(`${project}: ${text}`),
     },
     log: (line) => log.push(line),
     ...change,
@@ -133,11 +136,39 @@ describe("answering", () => {
     expect(d.log).toEqual(["accepted: AddTodoIntent"]);
   });
 
+  it("asks a question the way Amazon expects", async () => {
+    const d = door();
+    const body = ask({
+      type: "IntentRequest",
+      intent: { name: "DraftPromptIntent" },
+    });
+    const r = JSON.parse((await d.post(body)).text);
+    const none = { confirmationStatus: "NONE" };
+    expect(r.sessionAttributes).toEqual({ draft: { project: "Recipes" } });
+    expect(r.response.shouldEndSession).toBe(false);
+    expect(r.response.directives).toEqual([
+      {
+        type: "Dialog.ElicitSlot",
+        slotToElicit: "prompt",
+        updatedIntent: {
+          ...none,
+          name: "DraftPromptIntent",
+          slots: {
+            project: { ...none, name: "project", value: "Recipes" },
+            prompt: { ...none, name: "prompt" },
+          },
+        },
+      },
+    ]);
+  });
+
   it("says so when the hub doesn't answer", async () => {
     const fail = async () => {
       throw new Error("the hub answered 401");
     };
-    const d = door({ hub: { today: fail, add: fail } });
+    const d = door({
+      hub: { today: fail, add: fail, projects: fail, draft: fail },
+    });
     expect((await d.post(add("milk"))).text).toContain("can't tell if that");
     expect((await d.post(ask())).text).toContain("isn't answering");
     expect(d.log).toContain("the hub didn't answer: the hub answered 401");

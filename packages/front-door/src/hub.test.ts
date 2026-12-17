@@ -26,6 +26,19 @@ it("sends its key and reads the list", async () => {
   expect(key).toBe("Bearer apollo_example");
 });
 
+it("sends a draft with its project", async () => {
+  let got = "";
+  const hub = await client(async (request, response) => {
+    got = `${request.method} ${request.url} `;
+    for await (const chunk of request) got += chunk;
+    response.end("{}");
+  });
+  await hub.draft("1", "Recipes", "fix the menu");
+  expect(got).toBe(
+    'POST /api/door/drafts {"id":"1","project":"Recipes","text":"fix the menu"}',
+  );
+});
+
 it("gives up well before Alexa does", async () => {
   const hub = await client(() => {}, 50);
   await expect(hub.today()).rejects.toThrow();
