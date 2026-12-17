@@ -196,6 +196,7 @@
 
 .dashboard-meters {
   justify-content: flex-start;
+  align-items: flex-start;
   gap: 10px 6px;
   margin: 14px 0;
 }

@@ -2,10 +2,10 @@
 :root {
   color-scheme: dark;
   --bg: #171718;
-  --glass: rgb(255 255 255 / 0.055);
+  --glass: rgb(255 255 255 / 0.05);
   --glass-lit: linear-gradient(
     180deg,
-    rgb(255 255 255 / 0.045),
+    rgb(255 255 255 / 0.03),
     transparent 160px
   );
   /* Darker, because pages scroll underneath it. */
@@ -20,7 +20,7 @@
   --solid: #2b2b2d;
   --text: #f5f5f6;
   --soft: #c3c3c7;
-  --quiet: #a5a5ab;
+  --quiet: #b0b0b6;
   --need: #ff7d5c;
   --run: #6cb0ff;
   --ok: #5fd39a;
@@ -46,8 +46,8 @@ body::before {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(90% 60% at 12% -8%, rgb(255 255 255 / 0.11), transparent),
-    radial-gradient(70% 55% at 100% 18%, rgb(255 255 255 / 0.06), transparent),
+    radial-gradient(90% 60% at 12% -8%, rgb(255 255 255 / 0.07), transparent),
+    radial-gradient(70% 55% at 100% 18%, rgb(255 255 255 / 0.035), transparent),
     radial-gradient(80% 50% at 45% 110%, rgb(0 0 0 / 0.35), transparent);
 }
 body {
@@ -182,7 +182,8 @@ code {
 .columns > section + section {
   margin-top: 0;
 }
-@media (min-width: 720px) {
+/* Two columns only once they fit beside the navigation. */
+@media (min-width: 900px) {
   .columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
@@ -193,6 +194,8 @@ code {
   .columns.wide-left {
     grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   }
+}
+@media (min-width: 720px) {
   .need .btn,
   .reply .btn {
     min-height: 40px;
@@ -253,7 +256,9 @@ code {
   border: 1px solid var(--edge);
   border-radius: 22px;
   background: var(--glass-lit), var(--glass);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 0.05),
+    0 12px 32px rgb(0 0 0 / 0.18);
 }
 .panel {
   padding: 16px 18px;
@@ -304,6 +309,7 @@ code {
   border: 1px solid var(--edge);
   border-radius: 22px;
   background: center 30% / cover;
+  text-shadow: 0 1px 12px rgb(0 0 0 / 0.5);
 }
 .hero h1 {
   font-size: 64px;
@@ -484,7 +490,7 @@ textarea::placeholder {
   place-items: center;
   width: 24px;
   height: 24px;
-  border: 2px solid #74747d;
+  border: 2px solid #8f8f97;
   border-radius: 50%;
 }
 /* A finger-sized target around a small circle. */
@@ -780,4 +786,46 @@ a.btn {
 .gate .btn {
   min-height: 44px;
   text-align: center;
+}
+
+/* For anyone who asked their device for less see-through or more contrast. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root {
+    --glass: #262628;
+    --glass-lit: none;
+    --bar: #262628;
+    --raised: #333336;
+    --field: #19191a;
+    --button: #3d3d40;
+    --button-hover: #4a4a4e;
+    --edge: #4a4a4e;
+    --line: #414144;
+  }
+  .nav {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --edge: #a0a0a6;
+    --line: #85858b;
+    --soft: #ebebed;
+    --quiet: #dcdcdf;
+  }
+}
+/* Windows contrast themes drop backgrounds, and with them every state here. */
+@media (forced-colors: active) {
+  .dot,
+  .dashboard-light,
+  .dashboard-meter::before {
+    forced-color-adjust: none;
+  }
+  .nav a[aria-current],
+  .page-row[aria-current],
+  .dashboard-filters [aria-pressed="true"],
+  .check[aria-checked="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }

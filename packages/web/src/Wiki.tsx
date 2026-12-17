@@ -39,10 +39,10 @@ export function Wiki() {
     };
   }, [query]);
 
-  // On a phone the page opens below the list, so bring it into view.
+  // In one column the page opens below the list, so bring it into view.
   const article = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (open && matchMedia("(max-width: 719px)").matches)
+    if (open && matchMedia("(max-width: 899px)").matches)
       article.current?.scrollIntoView({ behavior: "smooth" });
   }, [open]);
 
