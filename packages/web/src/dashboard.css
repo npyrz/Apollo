@@ -316,21 +316,6 @@
   color: var(--need);
 }
 
-@media (width < 720px) {
-  .nav a {
-    gap: 4px;
-    padding-inline: 5px;
-    font-size: 13px;
-  }
-
-  .nav .badge {
-    min-width: 15px;
-    height: 16px;
-    padding-inline: 3px;
-    font-size: 11px;
-  }
-}
-
 @media (width >= 760px) {
   .dashboard-grid,
   .dashboard-news {
