@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AddComputer } from "./AddComputer.js";
 import { call, message } from "./api.js";
 import { ComputerRows } from "./ComputerRows.js";
+import { TvArrange } from "./TvArrange.js";
 import { VmSettings } from "./Vms.js";
 import { ago } from "./words.js";
 
@@ -18,6 +19,8 @@ export function SystemPage({
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [problem, setProblem] = useState("");
   const [savingTv, setSavingTv] = useState(false);
+  const [arranging, setArranging] = useState(false);
+  const [arranged, setArranged] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -116,6 +119,37 @@ export function SystemPage({
                   }
                 />
               </label>
+              <div className="row">
+                <span className="row-text">
+                  Widgets
+                  <small aria-live="polite">
+                    {arranged
+                      ? "Saved. The TV changes within half a minute."
+                      : "Choose what’s on the dashboard and where."}
+                  </small>
+                </span>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setArranged(false);
+                    setArranging(true);
+                  }}
+                >
+                  Arrange
+                </button>
+              </div>
+              {arranging && (
+                <TvArrange
+                  saved={info.tvLayout}
+                  cardsOn={info.tvCardsEnabled}
+                  onSaved={(tvLayout) => {
+                    setInfo({ ...info, tvLayout });
+                    setArranged(true);
+                    setArranging(false);
+                  }}
+                  onClose={() => setArranging(false)}
+                />
+              )}
             </section>
             <section className="panel">
               <h2>This hub</h2>
