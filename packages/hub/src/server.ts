@@ -1,5 +1,6 @@
 /** Every feature is a route here. The web app has no other way in. */
 import {
+  CLOUD_ASSISTANTS,
   isTvLayout,
   MAX_LAST_MESSAGE,
   MAX_PROMPT_LENGTH,
@@ -29,7 +30,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { Refusal } from "./agents.js";
-import { Agents } from "./agents.js";
+import { Agents, firstLine } from "./agents.js";
 import type { Auth } from "./auth.js";
 import { type SignInResult } from "./auth.js";
 import type { Backups } from "./backup.js";
@@ -39,6 +40,7 @@ import { Door } from "./door.js";
 import { History } from "./history.js";
 import { Live } from "./live.js";
 import { MapError, RouteMap } from "./map.js";
+import { Suggestions } from "./suggestions.js";
 import { Todos } from "./todos.js";
 import {
   setTvCardsEnabled,
@@ -120,6 +122,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   const now = parts.now ?? (() => new Date());
   const startedAt = now().toISOString();
   const todos = new Todos(db, now);
+  const suggestions = new Suggestions(db, now, todos);
   const history = new History(db, now);
   const live = new Live();
   const agents = new Agents(db, now, history, () => live.changed());
@@ -287,6 +290,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     todos: todos.list(),
     hasHeader: existsSync(headerFile),
     ...agents.view(),
+    suggestions: suggestions.list(),
     map: await map.view(),
   }));
 
@@ -354,9 +358,28 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     return { todo };
   });
 
-  // Agents
-
   type ById = { Params: { id: string } };
+
+  // What an outside assistant suggested
+
+  app.post<ById>("/api/suggestions/:id/accept", (request) => {
+    const { text, from } = suggestions.accept(request.params.id);
+    history.add(deviceName(request), `Added “${firstLine(text)}” from ${from}`);
+    live.changed();
+    return ok;
+  });
+
+  app.delete<ById>("/api/suggestions/:id", (request) => {
+    const { text, from } = suggestions.dismiss(request.params.id);
+    history.add(
+      deviceName(request),
+      `Dismissed “${firstLine(text)}” from ${from}`,
+    );
+    live.changed();
+    return ok;
+  });
+
+  // Agents
 
   app.post<ById>("/api/drafts/:id/start", async (request) => {
     const body = z
@@ -474,7 +497,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   );
 
   // The front door. Only words go out, with no ids, so it can't change a to-do,
-  // and it can't see, start or discard a draft.
+  // and it can't see, start or discard a draft, or accept a suggestion.
 
   app.get("/api/door/todos", (): DoorTodos => ({
     today: todos
@@ -493,6 +516,19 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     return ok;
   });
 
+  // An outside assistant isn't you, so what it sends waits for you to accept it.
+  app.post("/api/door/suggestions", (request) => {
+    const body = z
+      .strictObject({
+        id: z.uuid().optional(),
+        text: todoText,
+        source: z.enum(CLOUD_ASSISTANTS),
+      })
+      .parse(request.body);
+    if (suggestions.add(body.text, body.source, body.id)) live.changed();
+    return ok;
+  });
+
   app.get("/api/door/projects", (): DoorProjects => ({
     projects: agents.projects(),
   }));
@@ -504,11 +540,13 @@ export function buildServer(parts: ServerParts): FastifyInstance {
         id: z.uuid(),
         project: z.string().max(80),
         text: z.string().trim().min(1).max(MAX_SPOKEN_PROMPT_LENGTH),
+        // A front door from before there were assistants doesn't say.
+        source: z.enum(["Alexa", ...CLOUD_ASSISTANTS]).default("Alexa"),
       })
       .parse(request.body);
     if (!agents.projects().includes(body.project))
       return reply.code(409).send({ error: "There's no project called that." });
-    agents.addDraft(body.project, body.text, "Alexa", body.id);
+    agents.addDraft(body.project, body.text, body.source, body.id);
     return ok;
   });
 
