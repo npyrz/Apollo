@@ -208,9 +208,15 @@ export class Agents {
 
   // What a person does
 
-  addDraft(project: string, text: string, from: string): Draft {
+  /** With an `id`, sending the same one again adds nothing. */
+  addDraft(
+    project: string,
+    text: string,
+    from: string,
+    id: string = randomUUID(),
+  ): Draft {
     const draft: Draft = {
-      id: randomUUID(),
+      id,
       project,
       text,
       from,
@@ -218,7 +224,7 @@ export class Agents {
     };
     this.db
       .prepare(
-        "INSERT INTO drafts (id, project, text, source, created_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO drafts (id, project, text, source, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING",
       )
       .run(draft.id, project, text, from, draft.createdAt);
     this.changed();

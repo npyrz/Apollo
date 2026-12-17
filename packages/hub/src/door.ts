@@ -2,8 +2,9 @@
  * The front door's key.
  *
  * The front door is the one part of Apollo on the public internet, so its key
- * opens two routes: read today's to-dos, and add one. There's no key until you
- * make one, so those routes are shut on a hub that doesn't use it.
+ * opens little: read and add to-dos, list projects, and draft work that waits
+ * for you. There's no key until you make one, so those routes are shut on a hub
+ * that doesn't use it.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
@@ -11,7 +12,7 @@ import { bearerHash, hashToken, newKey } from "./auth.js";
 
 const sample = (
   hubPort: number,
-) => `# The front door. It lets Alexa reach your to-dos.
+) => `# The front door. It lets Alexa add to-dos and draft prompts.
 
 hub = "http://127.0.0.1:${hubPort}"
 key = ""
