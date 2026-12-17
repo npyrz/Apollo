@@ -190,6 +190,32 @@ it("sends nothing that isn't on the TV", async () => {
   }
 });
 
+it("keeps the to-dos' words back when only the agents are on the TV", async () => {
+  const t = await testHub();
+  const app = buildTvServer(
+    join(t.config.home, "apollo.db"),
+    "127.0.0.1",
+    key,
+    () => new Date(t.clock.time),
+  );
+  const items = async (one: string) => {
+    await t.call("PUT", "/api/system/tv/layout", {
+      layout: [one, "", "", "", "", "", ""],
+    });
+    const reply = await app.inject({ url: "/dashboard", headers });
+    return reply.json().todos.items;
+  };
+  try {
+    await t.signIn();
+    await t.call("POST", "/api/command", { text: "water the plants" });
+    expect(await items("today")).toEqual(["water the plants"]);
+    expect(await items("agents")).toEqual([]);
+  } finally {
+    await app.close();
+    await t.remove();
+  }
+});
+
 it("keeps to-dos off a TV whose old switch was off", async () => {
   const t = await testHub();
   const file = join(t.config.home, "old.db");
