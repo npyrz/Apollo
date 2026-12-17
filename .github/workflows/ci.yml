@@ -35,3 +35,18 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run check:private
+
+  link:
+    name: link
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/front-door/link
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: packages/front-door/link/go.mod
+          cache-dependency-path: packages/front-door/link/go.sum
+      - run: go vet ./...
+      - run: go test ./...

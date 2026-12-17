@@ -6,6 +6,7 @@ import {
   MIN_PASSWORD_LENGTH,
   readCommand,
   SLUG,
+  type DoorTodos,
   type HubState,
   type SessionInfo,
   type SystemInfo,
@@ -17,6 +18,7 @@ import Fastify, {
   type FastifyReply,
   type FastifyRequest,
 } from "fastify";
+import type { UUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -28,6 +30,7 @@ import type { Auth } from "./auth.js";
 import { type SignInResult } from "./auth.js";
 import type { Backups } from "./backup.js";
 import type { Config } from "./config.js";
+import { Door } from "./door.js";
 import { History } from "./history.js";
 import { Live } from "./live.js";
 import { MapError, RouteMap } from "./map.js";
@@ -108,6 +111,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   const history = new History(db, now);
   const live = new Live();
   const agents = new Agents(db, now, history, () => live.changed());
+  const door = new Door(db);
   const map = new RouteMap(config.wikiFolder);
   const headerFile = join(config.home, "header.jpg");
 
@@ -153,6 +157,11 @@ export function buildServer(parts: ServerParts): FastifyInstance {
         error:
           "The hub doesn't know this key. Add this computer again on the System page.",
       });
+    }
+    // The front door faces the internet, so its key opens even less.
+    if (route.startsWith("/api/door/")) {
+      if (door.checkKey(request.headers.authorization)) return;
+      return reply.code(401).send({ error: "The hub doesn't know this key." });
     }
     request.sessionId = auth.check(readCookie(request));
     if (!request.sessionId && !OPEN.has(route))
@@ -405,6 +414,25 @@ export function buildServer(parts: ServerParts): FastifyInstance {
       );
     },
   );
+
+  // The front door. Only words go out, with no ids, so it can't change a to-do.
+
+  app.get("/api/door/todos", (): DoorTodos => ({
+    today: todos
+      .list()
+      .filter((x) => x.list === "today" && x.doneAt === null)
+      .map((x) => x.text),
+  }));
+
+  app.post("/api/door/todos", (request) => {
+    const body = z
+      .strictObject({ id: z.uuid(), text: todoText })
+      .parse(request.body);
+    // Added as it is, never read as a command: "ask …" must not make a draft.
+    todos.add(body.text, "today", "Alexa", body.id as UUID);
+    live.changed();
+    return ok;
+  });
 
   // Wiki
 

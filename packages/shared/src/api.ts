@@ -131,6 +131,11 @@ export interface OrderResult {
   problem: string | null;
 }
 
+/** All the front door may read: what's still to do today, as plain words. */
+export interface DoorTodos {
+  today: string[];
+}
+
 export interface SessionInfo {
   /** False until someone has chosen a password. */
   setUp: boolean;
