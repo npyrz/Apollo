@@ -2,7 +2,7 @@
   "name": "@apollo-hub/front-door",
   "version": "0.1.0",
   "private": true,
-  "description": "The only part of Apollo on the public internet. Answers Alexa, and nothing else yet.",
+  "description": "The only part of Apollo on the public internet. Answers Alexa, Claude Duet and OpenAI's Dot.",
   "type": "module",
   "scripts": {
     "build": "tsc -p tsconfig.build.json && rolldown src/main.ts --file dist/front-door.mjs --platform node",
@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@apollo-hub/shared": "*",
+    "@modelcontextprotocol/sdk": "~1.32.2",
     "ask-sdk-core": "^2.14.0",
     "ask-sdk-express-adapter": "^2.14.0",
     "ask-sdk-model": "^1.86.0",
