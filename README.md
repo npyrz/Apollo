@@ -26,7 +26,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Map: choose which agent gets which kind of work | Works |
 | TV dashboard on a Roku | Today and Agents cards verified on a Roku |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
-| Cloud assistants, through the same small public door | Planned |
+| Cloud assistants such as Dot and Duet, through the same small public door | Planned |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
 

@@ -10,9 +10,9 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 |---|---|---|---|
 | 1 | Clean slate | `apollo/1-clean-slate` | Built. Checked on Windows and Linux |
 | 2 | Hub, to-dos and wiki | `apollo/2-hub` | Built. Still to see: a real phone, over Tailscale |
-| 3 | T3 Code | `apollo/3-t3-code` | Built. Reading and starting have run against the real T3 Code. Still to see: a real answer, and two computers connected at once |
+| 3 | T3 Code | `apollo/3-t3-code` | Built. Reading and starting have run against the real T3 Code. A Windows PC and a Mac have been connected at once. Still to see: a real answer, and an agent started on the Mac |
 | 4 | Dashboard and TV | `apollo/4-tv` | Browser dashboard and optional TV feed built. Cards verified on a Roku. Phone-to-TV updates and switching back to news still need an on-device check |
-| 5 | Cloud assistants | | Planned |
+| 5 | Cloud assistants: Dot and Duet | | Planned |
 | 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts. A real Echo has read the list. Still to see there: adding a to-do and drafting a prompt. Asking about agents isn't built |
 | 7 | Extras | | Planned |
 
@@ -73,7 +73,9 @@ connection goes away, the Roku displays its original cards.
 
 ### 5. Cloud assistants
 
-The same front door as Alexa, with a second path. It has two tools, read today's list and suggest a to-do.
+For background assistants that live in someone else's cloud, first OpenAI's Dot and Anthropic's Duet. The same front door as Alexa, with a second path. It has two tools, read today's list and suggest a to-do.
+
+Whether each of them can use a private server like this isn't confirmed. So the first step is a throwaway server with one harmless, read-only tool.
 
 **Done when:** a suggestion lands in "Needs you". A scan from outside finds only the paths it's meant to have.
 
