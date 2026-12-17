@@ -220,7 +220,6 @@ export interface SystemInfo {
   startedAt: string;
   dataFolder: string;
   lastBackupAt: string | null;
-  tvCardsEnabled: boolean;
   tvLayout: TvLayout;
   devices: Device[];
   history: HistoryEntry[];

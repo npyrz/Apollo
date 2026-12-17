@@ -26,6 +26,8 @@ const NAMES: Record<TvWidget, string> = {
   bets: "Bets and odds",
   news: "Top news",
   tech: "Tech and sports news",
+  duet: "Claude Duet",
+  dot: "Dot",
 };
 const OFF = "off";
 /** Less than this is a tap with an unsteady finger. */
@@ -53,12 +55,10 @@ function under(x: number, y: number): number | typeof OFF | null {
  */
 export function TvArrange({
   saved,
-  cardsOn,
   onSaved,
   onClose,
 }: {
   saved: TvLayout;
-  cardsOn: boolean;
   onSaved: (layout: TvLayout) => void;
   onClose: () => void;
 }) {
@@ -240,11 +240,6 @@ export function TvArrange({
           </button>
         )}
       </div>
-      {!cardsOn && (
-        <p className="quiet">
-          To-dos and Agents show news until you turn them on.
-        </p>
-      )}
       {layout.includes("") && (
         <p className="quiet">
           An empty box stays a blank pane of glass on the TV.
