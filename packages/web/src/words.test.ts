@@ -1,5 +1,6 @@
+import type { HubState } from "@apollo-hub/shared";
 import { expect, it } from "vitest";
-import { ago, count } from "./words.js";
+import { ago, count, needCount } from "./words.js";
 
 const NOW = new Date("2026-03-10T15:00:00Z");
 
@@ -20,4 +21,14 @@ it("counts one thing as one thing", () => {
     "1 to-do",
     "2 to-dos",
   ]);
+});
+
+it("counts only what's waiting for you", () => {
+  const state = {
+    threads: [{ status: "waiting" }, { status: "working" }],
+    drafts: [{}],
+    suggestions: [{}, {}],
+    jobs: [{ state: "queued" }, { state: "failed" }],
+  } as unknown as HubState;
+  expect(needCount(state)).toBe(5);
 });

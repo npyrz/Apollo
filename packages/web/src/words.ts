@@ -35,4 +35,5 @@ export const projectsOf = (state: HubState): string[] => [
 export const needCount = (state: HubState): number =>
   state.threads.filter((t) => t.status === "waiting").length +
   state.drafts.length +
+  state.suggestions.length +
   state.jobs.filter((j) => j.state === "failed").length;
