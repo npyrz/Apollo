@@ -40,8 +40,8 @@ Never write a real machine name, address, home path, email, account, project nam
 - A job may never run twice. The hub hands it over until it hears a result, and the companion records it on disk before it begins. If it's unclear whether one ran, report that and let the person decide.
 - `t3 thread send` answers a question if one is open, and otherwise gives the agent new work. Check first, as `t3.ts` does.
 - A companion's key opens `/api/companion/` and nothing else.
-- The front door's key opens `/api/door/` and nothing else. Anything added there can be reached from the internet. Keep to-do text and Amazon user IDs out of its log.
-- A phrase in `alexa/en-US.json` needs an answer in `alexa.ts`. The model has to be pasted into Amazon's console by hand.
+- The front door's key opens `/api/door/` and nothing else. Anything added there can be reached from the internet. It may add a draft, never start one. Keep anything said, and Amazon user IDs, out of its log.
+- A phrase in `alexa/en-US.json` needs an answer in `alexa.ts`. While it's asking about a draft, treat whatever comes back as the answer: Amazon may take "add a button" for a to-do. The model has to be pasted into Amazon's console by hand.
 - Never run `t3 thread start` or `t3 thread send` for real to test something. Use the stand-in in `t3.test.ts`.
 - Live updates say that something changed, never what. The client fetches the new state, so a screen that was offline can't miss anything.
 - A database migration that has shipped is never edited. Add another.
