@@ -262,6 +262,36 @@ describe("the Tuya provider", () => {
     ]);
   });
 
+  it("keeps a colour asked for alongside brightness, even if status lags", async () => {
+    // The fake strip always reports its old hue (238), the way Tuya does
+    // for a few seconds after a change. The brightness step must use the
+    // blue that was asked for, not the hue it re-reads.
+    const { provider, calls } = tuya();
+    await provider.apply({ color: "blue", brightness: 75 });
+    expect(commandsOf(calls)).toEqual([
+      {
+        commands: [
+          { code: "switch_led", value: true },
+          { code: "work_mode", value: "colour" },
+          {
+            code: "colour_data_v2",
+            value: JSON.stringify({ h: 240, s: 1000, v: 500 }),
+          },
+        ],
+      },
+      {
+        commands: [
+          { code: "switch_led", value: true },
+          { code: "work_mode", value: "colour" },
+          {
+            code: "colour_data_v2",
+            value: JSON.stringify({ h: 240, s: 1000, v: 750 }),
+          },
+        ],
+      },
+    ]);
+  });
+
   it("finds the older codes on a strip that uses them", async () => {
     const { provider, calls } = tuya("legacy");
     await expect(provider.status()).resolves.toEqual({

@@ -508,8 +508,19 @@ export class TuyaProvider implements LightProvider {
       await this.send([{ code: caps.powerCode, value: control.power }]);
     if (control.color !== undefined)
       await this.send(await this.colorCommands(caps, control.color));
-    if (control.brightness !== undefined)
-      await this.send(await this.brightnessCommands(caps, control.brightness));
+    if (control.brightness !== undefined) {
+      // A colour asked for in the same breath wins over whatever a fresh
+      // status read says: Tuya's reporting can lag a few seconds behind
+      // the colour command just sent, and re-reading would resurrect the
+      // old hue at the new brightness.
+      const hue =
+        control.color && control.color !== "white"
+          ? NAMED_HUES[control.color]
+          : null;
+      await this.send(
+        await this.brightnessCommands(caps, control.brightness, hue),
+      );
+    }
   }
 
   private async colorCommands(caps: Caps, name: LightColor): Promise<Json[]> {
@@ -543,9 +554,26 @@ export class TuyaProvider implements LightProvider {
     return commands;
   }
 
-  private async brightnessCommands(caps: Caps, pct: number): Promise<Json[]> {
+  private async brightnessCommands(
+    caps: Caps,
+    pct: number,
+    hueOverride: number | null = null,
+  ): Promise<Json[]> {
     const wanted = Math.min(100, Math.max(1, Math.round(pct)));
     const commands: Json[] = [{ code: caps.powerCode, value: true }];
+    if (hueOverride !== null && caps.colourCode) {
+      if (caps.hasWorkMode)
+        commands.push({ code: "work_mode", value: "colour" });
+      commands.push({
+        code: caps.colourCode,
+        value: JSON.stringify({
+          h: hueOverride,
+          s: caps.sMax,
+          v: Math.round((wanted / 100) * caps.vMax),
+        }),
+      });
+      return commands;
+    }
     // In colour mode the strip ignores its brightness code: brightness is
     // the "v" inside the colour value. Adjust whichever one it listens to.
     let map: Record<string, unknown> = {};
