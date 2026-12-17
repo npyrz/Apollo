@@ -875,7 +875,155 @@ a.btn {
   cursor: wait;
 }
 
+.arrange {
+  width: min(880px, calc(100vw - 16px));
+  max-width: none;
+  max-height: calc(100dvh - 16px);
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--solid);
+  color: var(--text);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.5);
+}
+.arrange::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+.arrange h2 {
+  font-size: 19px;
+  margin: 0;
+}
+.arrange h3 {
+  flex-basis: 100%;
+  font-size: 14px;
+}
+.arrange .buttons {
+  margin-top: 14px;
+}
+.tv {
+  container-type: inline-size;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1c2638, #16161a);
+}
+.tv-clock {
+  position: absolute;
+  left: 2.9%;
+  top: 4%;
+  color: var(--quiet);
+  font-size: 4.4cqw;
+  font-weight: 600;
+  line-height: 1;
+}
+.tv-box {
+  position: absolute;
+  border-radius: 10px;
+}
+.tv-widget {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--button);
+  font-size: clamp(11px, 2cqw, 15px);
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  cursor: grab;
+  /* A finger here moves the widget, not the page. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.tv-widget:hover {
+  background: var(--button-hover);
+}
+.tv-widget[data-empty] {
+  border-style: dashed;
+  background: none;
+  color: var(--quiet);
+  cursor: pointer;
+}
+.tv-widget[aria-pressed="true"] {
+  border-color: var(--text);
+  background: var(--text);
+  color: #161617;
+}
+.tv-box[data-from] .tv-widget {
+  opacity: 0.4;
+}
+[data-over] {
+  outline: 2px solid var(--run);
+  outline-offset: 1px;
+}
+.tv-off {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--soft);
+  font-size: 18px;
+  line-height: 1;
+  text-align: center;
+}
+/* The boxes on a phone are too small for a second button. Picking one offers it below. */
+@container (width < 560px) {
+  .tv-off {
+    display: none;
+  }
+}
+.tv-off:hover {
+  background: var(--button-hover);
+  color: var(--text);
+}
+.tv-box:has([aria-pressed="true"]) .tv-off {
+  color: #161617;
+}
+.tv-outside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 92px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px dashed var(--edge);
+  border-radius: 12px;
+}
+.tv-outside .tv-widget {
+  width: auto;
+  height: auto;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.tv-dragged {
+  position: fixed;
+  z-index: 1;
+  width: auto;
+  height: auto;
+  padding: 10px 14px;
+  border-color: var(--run);
+  background: var(--solid);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+  font-size: 14px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
 @media (forced-colors: active) {
+  .tv-widget[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
   .tv-switch {
     appearance: auto;
     display: inline-block;

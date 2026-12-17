@@ -1,5 +1,6 @@
 /** Every feature is a route here. The web app has no other way in. */
 import {
+  isTvLayout,
   MAX_LAST_MESSAGE,
   MAX_PROMPT_LENGTH,
   MAX_SPOKEN_PROMPT_LENGTH,
@@ -12,6 +13,7 @@ import {
   type HubState,
   type SessionInfo,
   type SystemInfo,
+  type TvLayout,
 } from "@apollo-hub/shared";
 import fastifyStatic from "@fastify/static";
 import Fastify, {
@@ -38,7 +40,12 @@ import { History } from "./history.js";
 import { Live } from "./live.js";
 import { MapError, RouteMap } from "./map.js";
 import { Todos } from "./todos.js";
-import { setTvCardsEnabled, tvCardsEnabled } from "./tv-settings.js";
+import {
+  setTvCardsEnabled,
+  setTvLayout,
+  tvCardsEnabled,
+  tvLayout,
+} from "./tv-settings.js";
 import { VERSION } from "./version.js";
 import { vmAddress, Vms } from "./vms.js";
 import type { Wiki } from "./wiki.js";
@@ -531,6 +538,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     dataFolder: config.home,
     lastBackupAt: backups.lastAt(),
     tvCardsEnabled: tvCardsEnabled(db),
+    tvLayout: tvLayout(db),
     devices: auth.devices(request.sessionId),
     history: history.latest(30),
   }));
@@ -541,6 +549,14 @@ export function buildServer(parts: ServerParts): FastifyInstance {
       .parse(request.body);
     setTvCardsEnabled(db, enabled);
     return { enabled };
+  });
+
+  app.put("/api/system/tv/layout", (request) => {
+    const { layout } = z
+      .strictObject({ layout: z.custom<TvLayout>(isTvLayout) })
+      .parse(request.body);
+    setTvLayout(db, layout);
+    return { layout };
   });
 
   if (parts.webFolder)
