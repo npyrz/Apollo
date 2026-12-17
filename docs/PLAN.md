@@ -11,7 +11,7 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 | 1 | Clean slate | `apollo/1-clean-slate` | Built. Checked on Windows and Linux |
 | 2 | Hub, to-dos and wiki | `apollo/2-hub` | Built. Still to see: a real phone, over Tailscale |
 | 3 | T3 Code | `apollo/3-t3-code` | Built. Reading has run against the real T3 Code. Still to see: a real answer and a real start |
-| 4 | TV | | Next |
+| 4 | TV | `apollo/4-tv` | Feed and dashboard cards built. On-device verification pending |
 | 5 | Cloud assistants | | Planned |
 | 6 | Alexa | | Planned |
 | 7 | Extras | | Planned |
@@ -53,7 +53,9 @@ A companion on your desktop, the Agents page, "Needs you", and the Map.
 
 ### 4. TV
 
-To-dos and agents on a dashboard you already have, and buttons that control it. The hub offers a small read-only feed, and the TV's own program fetches it like any other source.
+CleanYourRoku shows today's open to-dos and agent counts in the existing dashboard.
+A separate read-only listener on the hub computer serves just the Roku.
+The TV brings back the news cards whenever it can't get the Apollo feed. TV controls are planned separately.
 
 **Done when:** ticking a to-do on your phone updates the TV within a minute. Stopping the hub leaves the rest of the dashboard working.
 

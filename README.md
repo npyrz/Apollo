@@ -18,7 +18,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | A daily copy of your data, kept for 14 days | Works |
 | T3 Code: see your agents, answer them, start new ones | Works, [not yet used with real answers or starts](docs/PLAN.md#where-things-stand) |
 | Map: choose which agent gets which kind of work | Works |
-| TV dashboard on a Roku | Next |
+| TV dashboard on a Roku | Built. On-device verification pending |
 | Cloud assistants, through one small public door | Planned |
 | Alexa | Planned |
 
@@ -92,6 +92,33 @@ Notes about my setup are in ~/.apollo/wiki. Read index.md there first, then only
 ```
 
 `npm run wiki:check` finds broken links, long pages, old dates and keys. The Map page shows the same list.
+
+## Show Apollo on a Roku
+
+Use the Apollo-compatible build of [CleanYourRoku](https://github.com/npyrz/CleanYourRoku).
+Its dashboard shows open to-dos for Today and counts of working and waiting agents.
+The news cards return whenever the feed is unavailable.
+
+On the computer that runs the hub, generate a dedicated TV key:
+
+```sh
+node -e "console.log('apollo_tv_' + require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+Save these settings as `tv.toml` in your Apollo data folder. Replace both example
+addresses with the real LAN addresses and paste the generated key.
+
+```toml
+host = "192.0.2.20"
+roku = "192.0.2.30"
+port = 8770
+key = "REPLACE_WITH_GENERATED_KEY"
+```
+
+Allow inbound TCP on that port from the Roku's address in the host firewall.
+Run `npm run tv` alongside the hub. In CleanYourRoku's local build settings, set
+`APOLLO_TV_HOST`, `APOLLO_TV_PORT` and `APOLLO_TV_KEY` to match, then build and
+install the zip. Keep the zip private because it contains the TV key.
 
 ## What stays private
 
