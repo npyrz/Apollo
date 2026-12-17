@@ -247,8 +247,9 @@ The weather icons are from CleanYourRoku. [CleanYourRoku license](packages/web/p
 ### Show Apollo on a Roku
 
 Use the Apollo-compatible build of [CleanYourRoku](https://github.com/npyrz/CleanYourRoku).
-Its dashboard shows open to-dos for Today and counts of working and waiting agents.
-The news cards return whenever the feed is unavailable.
+Its dashboard shows open to-dos for Today, counts of working and waiting agents,
+and what Claude Duet and Dot sent you. News takes the place of the to-dos and
+agents whenever the feed is unavailable.
 
 On the computer that runs the hub, generate a dedicated TV key:
 
@@ -274,14 +275,17 @@ without the word Bearer. Build and install the zip following the
 [CleanYourRoku dashboard feed guide](https://github.com/npyrz/CleanYourRoku/blob/main/docs/dashboard-feed.md).
 Keep the zip private because it contains the TV key.
 
-In Apollo, open **System** and turn off **Show to-dos and agents on TV** to bring
-back Roku's news cards. Turn it back on to restore Apollo's cards. The Roku
-will update after it polls again.
+In Apollo, open **System** and press **Arrange**. It shows the TV in small. Drag
+the widgets around, or tap one and then tap where it goes, take some off, add
+others, and press **Save**. The dashboard on the TV changes within half a minute.
 
-**Arrange** in the same place opens the TV in small. Drag the widgets around, or
-tap one and then tap where it goes, take some off, add others, and press **Save**.
-The dashboard on the TV changes within half a minute. This needs CleanYourRoku
-1.1.23 or newer on the TV. Older versions keep their usual arrangement.
+- **Claude Duet** and **Dot** show what each one sent you: first what waits for
+  you, then its to-dos on today's list. A drafted prompt shows only its project.
+- **To keep your to-dos off the TV**, take the widgets that show them off. Apollo
+  then stops sending them to the TV.
+
+This needs CleanYourRoku 1.1.23 or newer on the TV, and 1.1.24 for Claude Duet and
+Dot. A version that doesn't know a widget shows its usual arrangement.
 
 ![The Arrange popup: the TV's seven boxes with a widget in each, and the ones left out below](docs/images/tv-arrange.png)
 

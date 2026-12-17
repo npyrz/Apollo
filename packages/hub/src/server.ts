@@ -42,12 +42,7 @@ import { Live } from "./live.js";
 import { MapError, RouteMap } from "./map.js";
 import { Suggestions } from "./suggestions.js";
 import { Todos } from "./todos.js";
-import {
-  setTvCardsEnabled,
-  setTvLayout,
-  tvCardsEnabled,
-  tvLayout,
-} from "./tv-settings.js";
+import { setTvLayout, tvLayout } from "./tv-settings.js";
 import { VERSION } from "./version.js";
 import { vmAddress, Vms } from "./vms.js";
 import type { Wiki } from "./wiki.js";
@@ -575,19 +570,10 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     startedAt,
     dataFolder: config.home,
     lastBackupAt: backups.lastAt(),
-    tvCardsEnabled: tvCardsEnabled(db),
     tvLayout: tvLayout(db),
     devices: auth.devices(request.sessionId),
     history: history.latest(30),
   }));
-
-  app.put("/api/system/tv", (request) => {
-    const { enabled } = z
-      .strictObject({ enabled: z.boolean() })
-      .parse(request.body);
-    setTvCardsEnabled(db, enabled);
-    return { enabled };
-  });
 
   app.put("/api/system/tv/layout", (request) => {
     const { layout } = z

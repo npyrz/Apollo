@@ -106,6 +106,20 @@ const MIGRATIONS = [
     UNIQUE (source, text)
   ) STRICT;
   `,
+  // The TV's on/off switch went, as the arrangement can do the same. Where it was
+  // off, news takes the places of the to-dos and agents, so they don't come back.
+  `
+  INSERT INTO settings (name, value)
+    SELECT 'tv_layout', '["weather","ai","scores","today","agents","stocks","bets"]'
+    FROM settings WHERE name = 'tv_cards_enabled' AND value = 'off'
+    ON CONFLICT (name) DO NOTHING;
+  UPDATE settings SET value = replace(replace(value,
+      '"today"', iif(instr(value, '"news"') > 0, '""', '"news"')),
+      '"agents"', iif(instr(value, '"tech"') > 0, '""', '"tech"'))
+    WHERE name = 'tv_layout' AND EXISTS
+      (SELECT 1 FROM settings WHERE name = 'tv_cards_enabled' AND value = 'off');
+  DELETE FROM settings WHERE name = 'tv_cards_enabled';
+  `,
 ];
 
 export function openDb(file: string): DatabaseSync {
