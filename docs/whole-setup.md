@@ -35,7 +35,7 @@ Give every computer its own name and key on the **System** page. Don't copy one 
 
 Any computer that stays on will do. [vm-it](https://github.com/npyrz/vm-it) is a separate program that suits an old laptop on a shelf: it gives you that laptop's files, shell, temperature and restart button in a browser, over the same private network.
 
-Apollo and vm-it run side by side and need nothing from each other. In vm-it's settings, mark Node and the folders Apollo uses as off limits, so nothing stops the hub by accident.
+Add it under **VMs** on Apollo's System page to see whether it's up and [open it from Apollo](../README.md#open-your-vms). Apart from that, the two run side by side and need nothing from each other. In vm-it's settings, mark Node and the folders Apollo uses as off limits, so nothing stops the hub by accident.
 
 ## Start things by themselves
 

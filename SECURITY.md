@@ -24,6 +24,10 @@ It's early and hasn't had a security audit. These are the limits it's built arou
 - The hub can only ask it to start an agent in a project you listed, or to answer an open question. It checks every request itself.
 - What you type reaches T3 Code through its input, never as part of a command line.
 
+**VMs**
+
+- The hub asks each vm-it address you add whether it's up, every few seconds while a page that shows it is open. It sends no password or key, and keeps none.
+
 **The front door**
 
 - It's optional, and nothing of Apollo is on the public internet without it. It has no key until you make one.

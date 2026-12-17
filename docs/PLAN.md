@@ -89,7 +89,8 @@ The front door: a separate process with its own limited key, and the only part o
 
 - A weekly draft that asks an agent to suggest wiki updates from finished threads. You accept or refuse each change.
 - One command that sets the hub or companion to start with the computer. For now [the guide](whole-setup.md#start-things-by-themselves) has the steps for each system.
-- [vm-it](https://github.com/npyrz/vm-it), for the spare computer. It already does files, a shell, vitals and restarts, so by rule 6 Apollo links to it and doesn't copy it: each computer on the System page could show its vm-it address and whether it's up. The two stay separate programs, and neither needs the other.
+- [vm-it](https://github.com/npyrz/vm-it) machines, listed as VMs with whether they're up and a button to open them. Built. vm-it already does files, a shell, vitals and restarts, so by rule 6 Apollo links to it and doesn't copy it. Showing vitals in Apollo would need a vm-it key that can only read, so it waits until someone wants it.
+- A choice of computer next to **Start**. Today Apollo picks the first one by name that's on and has the project.
 - Lights and calendar.
 
 ## Not planned

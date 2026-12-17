@@ -23,6 +23,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | A daily copy of your data, kept for 14 days | Works |
 | T3 Code: see your agents, answer them, start new ones | Works, [answering not yet tried on a real question](docs/PLAN.md#where-things-stand) |
 | Dashboard: to-dos, agents, weather and news on one page | Works. The news needs a [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) relay |
+| VMs: see whether your [vm-it](https://github.com/npyrz/vm-it) machines are up, and open them | Works |
 | Map: choose which agent gets which kind of work | Works |
 | TV dashboard on a Roku | Today and Agents cards verified on a Roku |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
@@ -104,6 +105,17 @@ Then, in Apollo:
 - **That computer is asleep.** The job waits and runs once when it's back. You can cancel it until then.
 
 Two limits come from T3 Code's own command. It doesn't pass on a question's exact wording or choices, so Apollo shows the agent's last message and a link. And agents run with whatever access T3 Code gives them, which Apollo can't narrow.
+
+## Open your VMs
+
+[vm-it](https://github.com/npyrz/vm-it) turns a spare laptop or PC into a box you use from anywhere, with files, a shell and restarts in your browser. If you use it, Apollo can list those machines:
+
+1. In Apollo, open **System**. Under **VMs**, type a name and the address vm-it opens at, such as `old-laptop`.
+2. The **Agents** page now shows whether it's running, with a button that opens it.
+
+![The Agents page: threads on the left, and on the right the connected computers and two VMs, each with an Open button.](docs/images/agents.png)
+
+The button opens vm-it in a new tab, where you sign in to vm-it itself. Apollo keeps no vm-it password or key. The hub has to be able to reach the address, so use Tailscale on both. With vm-it's home-network mode Apollo can open the machine, but can't check it.
 
 ## Connect Alexa
 
