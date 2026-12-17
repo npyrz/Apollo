@@ -13,13 +13,13 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 | 3 | T3 Code | `apollo/3-t3-code` | Built. Reading has run against the real T3 Code. Still to see: a real answer and a real start |
 | 4 | TV | | Next |
 | 5 | Cloud assistants | | Planned |
-| 6 | Alexa | | Planned |
+| 6 | Alexa | `apollo/6-alexa` | Built: adding to-dos and reading today's list. Still to see: those two on a real Echo. Asking about agents isn't built |
 | 7 | Extras | | Planned |
 
 ## Rules that don't change
 
 1. **Every feature is an HTTP call to the hub.** The browser, phone, TV and voice are all clients of the same API.
-2. **Assistants suggest, you approve.** Anything an outside assistant sends waits in "Needs you". It never becomes an agent prompt by itself.
+2. **Assistants suggest, you approve.** Anything an outside assistant sends waits in "Needs you". It never becomes an agent prompt by itself. Your own voice counts as you, so a to-do you say goes straight on the list.
 3. **Starting an agent takes one press.** Agents can change files, so nothing starts one without you.
 4. **The hub listens only on its own machine.** You reach it through a private network such as Tailscale, and you always sign in.
 5. **Each connection is optional.** With none turned on, Apollo is a to-do list and a wiki.
@@ -59,13 +59,13 @@ To-dos and agents on a dashboard you already have, and buttons that control it. 
 
 ### 5. Cloud assistants
 
-The front door: a separate process with its own limited key, and the only part on the public internet. It has two tools, read today's list and suggest a to-do.
+The same front door as Alexa, with a second path. It has two tools, read today's list and suggest a to-do.
 
 **Done when:** a suggestion lands in "Needs you". A scan from outside finds only the paths it's meant to have.
 
 ### 6. Alexa
 
-Fixed phrases such as "add milk to my list" and "what are my agents doing", through the same front door.
+The front door: a separate process with its own limited key, and the only part on the public internet. It came before stage 5 because Alexa was ready first. Fixed phrases such as "add milk to my list" and "what's on my list", then "what are my agents doing".
 
 **Done when:** every reply arrives within Alexa's 8-second limit. An unsigned request is refused.
 
