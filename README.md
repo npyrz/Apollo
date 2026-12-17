@@ -24,7 +24,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | T3 Code: see your agents, answer them, start new ones | Works, [answering not yet tried on a real question](docs/PLAN.md#where-things-stand) |
 | Dashboard: to-dos, agents, weather and news on one page | Works. The news needs a [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) relay |
 | Map: choose which agent gets which kind of work | Works |
-| TV dashboard on a Roku | Built. On-device verification pending |
+| TV dashboard on a Roku | Today and Agents cards verified on a Roku |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
 | Cloud assistants, through the same small public door | Planned |
 
@@ -161,7 +161,35 @@ Notes about my setup are in ~/.apollo/wiki. Read index.md there first, then only
 
 `npm run wiki:check` finds broken links, long pages, old dates and keys. The Map page shows the same list.
 
-## Show Apollo on a Roku
+## Connect the dashboard
+
+Open **Dashboard** in Apollo for today's to-dos and agent status. To add the
+same feeds used on your TV, connect your [CleanYourRoku relay](https://github.com/npyrz/CleanYourRoku/blob/main/docs/live-panel.md)
+in Apollo's private `config.toml`. Weather has its own optional settings.
+
+```toml
+[dashboard.relay]
+origin = "http://127.0.0.1:8769"
+key = "REPLACE_WITH_LIVE_PANEL_TOKEN"
+
+[dashboard.location]
+city = "Example City"
+latitude = 40.0
+longitude = -100.0
+unit = "F"
+```
+
+Use the relay's existing `LIVE_PANEL_TOKEN` as `key` and restart Apollo after
+editing the file. The signed-in dashboard shows feeds and images through Apollo
+while the key stays on the hub computer. Use the relay's loopback address when
+both run on the same computer so the updated relay keeps scores and other
+on-demand feeds active while Apollo's Dashboard is open. Apollo's task and agent
+cards work with either optional section omitted. Weather is fetched from Open-Meteo and
+temperatures are rounded for display. [Open-Meteo data license](https://open-meteo.com/en/license)
+
+The weather icons are from CleanYourRoku. [CleanYourRoku license](packages/web/public/dashboard/LICENSE.txt) · [Artwork credits](https://github.com/npyrz/CleanYourRoku/blob/main/CREDITS.md)
+
+### Show Apollo on a Roku
 
 Use the Apollo-compatible build of [CleanYourRoku](https://github.com/npyrz/CleanYourRoku).
 Its dashboard shows open to-dos for Today and counts of working and waiting agents.
@@ -184,9 +212,16 @@ key = "REPLACE_WITH_GENERATED_KEY"
 ```
 
 Allow inbound TCP on that port from the Roku's address in the host firewall.
-Run `npm run tv` alongside the hub. In CleanYourRoku's local build settings, set
-`APOLLO_TV_HOST`, `APOLLO_TV_PORT` and `APOLLO_TV_KEY` to match, then build and
-install the zip. Keep the zip private because it contains the TV key.
+Run `npm run tv` alongside the hub. In CleanYourRoku's private `.env`, set
+`DASHBOARD_FEED_URL` to the full feed address
+(`http://<hub-lan-address>:8770/dashboard`) and `DASHBOARD_FEED_KEY` to the TV key
+without the word Bearer. Build and install the zip following the
+[CleanYourRoku dashboard feed guide](https://github.com/npyrz/CleanYourRoku/blob/main/docs/dashboard-feed.md).
+Keep the zip private because it contains the TV key.
+
+In Apollo, open **System** and turn off **Show to-dos and agents on TV** to bring
+back Roku's news cards. Turn it back on to restore Apollo's cards. The Roku
+will update after it polls again.
 
 ## What stays private
 

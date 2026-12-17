@@ -37,7 +37,7 @@ export interface DashboardWeather {
   low: number;
   code: number;
   day: boolean;
-  forecast: { time: string; temperature: number; code: number }[];
+  forecast: { time: string; temperature: number; code: number; day: boolean }[];
 }
 
 export interface DashboardData {

@@ -92,3 +92,38 @@ it("reads current to-dos and connected agent counts without private thread detai
     await t.remove();
   }
 });
+
+it("lets signed-in users restore the news and remembers the choice after restart", async () => {
+  const t = await testHub();
+  const file = join(t.config.home, "apollo.db");
+  let app = buildTvServer(file, "127.0.0.1", key);
+  const read = () => app.inject({ url: "/dashboard", headers });
+  const change = (enabled: boolean, cookie = t.cookie()) =>
+    t.call("PUT", "/api/system/tv", { enabled }, { cookie });
+  try {
+    expect((await read()).statusCode).toBe(200);
+    expect((await change(false, "")).status).toBe(401);
+    await t.signIn();
+    expect((await t.call("GET", "/api/system")).body.tvCardsEnabled).toBe(true);
+    expect(
+      (await t.call("PUT", "/api/system/tv", { enabled: "false" })).status,
+    ).toBe(400);
+    expect((await change(false)).body).toEqual({ enabled: false });
+    expect((await read()).statusCode).toBe(503);
+    expect((await app.inject("/dashboard")).statusCode).toBe(401);
+    expect((await t.call("GET", "/api/state")).status).toBe(200);
+
+    await app.close();
+    await t.restart();
+    app = buildTvServer(file, "127.0.0.1", key);
+    expect((await t.call("GET", "/api/system")).body.tvCardsEnabled).toBe(
+      false,
+    );
+    expect((await read()).statusCode).toBe(503);
+    expect((await change(true)).body).toEqual({ enabled: true });
+    expect((await read()).statusCode).toBe(200);
+  } finally {
+    await app.close();
+    await t.remove();
+  }
+});

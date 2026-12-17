@@ -10,7 +10,7 @@ it("keeps relay data and images behind a browser session", async () => {
   const relay = createServer((request, response) => {
     const path = request.url ?? "";
     used.push(path);
-    if (path === `/panel/${key}`) {
+    if (path === `/panel/${key}?viewer=dashboard`) {
       // CleanYourRoku's names and timestamps, with the content replaced.
       response.setHeader("content-type", "application/json");
       response.end(
@@ -78,7 +78,10 @@ it("keeps relay data and images behind a browser session", async () => {
       (await t.call("GET", "/api/dashboard/image/secret.jpg")).status,
     ).toBe(404);
     expect((await t.call("GET", "/api/dashboard")).status).toBe(200);
-    expect(used).toEqual([`/panel/${key}`, `/m/${key}/${image}`]);
+    expect(used).toEqual([
+      `/panel/${key}?viewer=dashboard`,
+      `/m/${key}/${image}`,
+    ]);
   } finally {
     await t.remove();
     relay.close();

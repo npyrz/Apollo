@@ -199,19 +199,26 @@ export function WeatherCard({ weather }: { weather: DashboardWeather | null }) {
           </p>
           {weather.forecast.length > 0 && (
             <ul className="dashboard-forecast" aria-label="Hourly forecast">
-              {weather.forecast.map((hour) => (
-                <li key={hour.time}>
-                  <small>{hour.time}</small>
-                  <img
-                    src={`/dashboard/wx_${sky(hour.code, weather.day).icon}.png`}
-                    alt={sky(hour.code, weather.day).label}
-                    title={sky(hour.code, weather.day).label}
-                  />
-                  <span>{Math.round(hour.temperature)}°</span>
-                </li>
-              ))}
+              {weather.forecast.map((hour) => {
+                const condition = sky(hour.code, hour.day);
+                return (
+                  <li key={hour.time}>
+                    <small>{hour.time}</small>
+                    <img
+                      src={`/dashboard/wx_${condition.icon}.png`}
+                      alt={condition.label}
+                    />
+                    <span>{Math.round(hour.temperature)}°</span>
+                  </li>
+                );
+              })}
             </ul>
           )}
+          <small>
+            <a className="dashboard-credit" href="https://open-meteo.com/">
+              Weather data by Open-Meteo
+            </a>
+          </small>
         </>
       ) : (
         <p className="quiet">Weather is temporarily unavailable.</p>
