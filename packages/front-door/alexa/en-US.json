@@ -1,0 +1,54 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "apollo desk",
+      "intents": [
+        {
+          "name": "AddTodoIntent",
+          "slots": [{ "name": "item", "type": "AMAZON.SearchQuery" }],
+          "samples": [
+            "add {item}",
+            "add {item} to my list",
+            "add {item} to the list",
+            "add {item} to my to do list",
+            "add {item} to today's list",
+            "put {item} on my list",
+            "put {item} on the list",
+            "put {item} on my to do list",
+            "remind me to {item}",
+            "i need to {item}",
+            "i have to {item}"
+          ]
+        },
+        {
+          "name": "ReadTodayIntent",
+          "slots": [],
+          "samples": [
+            "what's on my list",
+            "what's on the list",
+            "what's on my list today",
+            "what's on my to do list",
+            "what's on today's list",
+            "what's on today",
+            "what's left today",
+            "what's left on my list",
+            "what do i have today",
+            "what do i have to do today",
+            "what do i need to do today",
+            "read my list",
+            "read the list",
+            "read my to do list",
+            "read today's list"
+          ]
+        },
+        { "name": "AMAZON.HelpIntent", "samples": [] },
+        { "name": "AMAZON.StopIntent", "samples": [] },
+        { "name": "AMAZON.CancelIntent", "samples": [] },
+        { "name": "AMAZON.NoIntent", "samples": [] },
+        { "name": "AMAZON.NavigateHomeIntent", "samples": [] },
+        { "name": "AMAZON.FallbackIntent", "samples": [] }
+      ],
+      "types": []
+    }
+  }
+}

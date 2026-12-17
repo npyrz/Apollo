@@ -1,0 +1,46 @@
+import { createServer, type RequestListener, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, expect, it } from "vitest";
+import { HubClient } from "./hub.js";
+
+let server: Server | undefined;
+afterEach(() => {
+  server?.closeAllConnections();
+  server?.close();
+});
+
+async function client(answer: RequestListener, ms?: number) {
+  server = createServer(answer);
+  await new Promise<void>((ok) => server?.listen(0, "127.0.0.1", ok));
+  const { port } = server.address() as AddressInfo;
+  return new HubClient(`http://127.0.0.1:${port}`, "apollo_example", ms);
+}
+
+it("sends its key and reads the list", async () => {
+  let key: string | undefined;
+  const hub = await client((request, response) => {
+    key = request.headers.authorization;
+    response.end('{"today":["buy milk"]}');
+  });
+  expect(await hub.today()).toEqual(["buy milk"]);
+  expect(key).toBe("Bearer apollo_example");
+});
+
+it("gives up well before Alexa does", async () => {
+  const hub = await client(() => {}, 50);
+  await expect(hub.today()).rejects.toThrow();
+});
+
+it("doesn't take its key to another address", async () => {
+  const hub = await client((_request, response) => {
+    response.writeHead(302, { location: "http://127.0.0.1:1/" }).end();
+  });
+  await expect(hub.add("1", "milk")).rejects.toThrow();
+});
+
+it("fails when the hub refuses", async () => {
+  const hub = await client((_request, response) => {
+    response.writeHead(401).end("{}");
+  });
+  await expect(hub.today()).rejects.toThrow("the hub answered 401");
+});
