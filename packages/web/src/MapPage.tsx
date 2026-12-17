@@ -26,7 +26,7 @@ export function MapPage({
   return (
     <div className="page">
       <h1>Map</h1>
-      <section>
+      <section className="panel">
         <h2>Where work goes</h2>
         <p className="lead">
           When you ask an agent for something, the kind of work decides which

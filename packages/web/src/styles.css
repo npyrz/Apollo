@@ -1,34 +1,55 @@
-/* Neutral greys. Colour only ever means a state: waiting, working, fine. */
+/* Smoked glass on graphite. Colour only ever means a state: waiting, working, fine. */
 :root {
   color-scheme: dark;
-  --bg: #131314;
-  --card: #1b1b1d;
-  --field: #242427;
-  --button: #323236;
-  --line: #34343a;
-  --text: #f4f4f5;
-  --soft: #b9b9c0;
-  --quiet: #9a9aa3;
+  --bg: #171718;
+  --glass: rgb(255 255 255 / 0.055);
+  --glass-lit: linear-gradient(
+    180deg,
+    rgb(255 255 255 / 0.045),
+    transparent 160px
+  );
+  --edge: rgb(255 255 255 / 0.1);
+  --raised: rgb(255 255 255 / 0.07);
+  --field: rgb(0 0 0 / 0.24);
+  --button: rgb(255 255 255 / 0.11);
+  --button-hover: rgb(255 255 255 / 0.17);
+  --line: rgb(255 255 255 / 0.09);
+  /* Windows draws a list of choices without what's behind it. */
+  --solid: #2b2b2d;
+  --text: #f5f5f6;
+  --soft: #c3c3c7;
+  --quiet: #a5a5ab;
   --need: #ff7d5c;
   --run: #6cb0ff;
   --ok: #5fd39a;
   --shade: linear-gradient(
     180deg,
-    rgb(12 12 22 / 0.5),
-    rgb(12 12 16 / 0.3) 40%,
-    rgb(19 19 20 / 0.96)
+    rgb(18 18 19 / 0.3),
+    rgb(18 18 19 / 0.35) 40%,
+    rgb(18 18 19 / 0.88)
   );
 }
 * {
   box-sizing: border-box;
   min-width: 0;
 }
-html,
-body {
-  margin: 0;
+html {
   background: var(--bg);
 }
+/* Soft light for the glass to sit on. A fixed layer, because iPhones don't
+   hold a fixed background image still. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(90% 60% at 12% -8%, rgb(255 255 255 / 0.11), transparent),
+    radial-gradient(70% 55% at 100% 18%, rgb(255 255 255 / 0.06), transparent),
+    radial-gradient(80% 50% at 45% 110%, rgb(0 0 0 / 0.35), transparent);
+}
 body {
+  margin: 0;
   color: var(--text);
   font:
     15px/1.45 "Geist Variable",
@@ -105,7 +126,7 @@ code {
   text-decoration: none;
 }
 .nav a:hover {
-  background: var(--card);
+  background: var(--raised);
 }
 .nav a[aria-current] {
   background: var(--field);
@@ -120,10 +141,10 @@ code {
 }
 .columns {
   display: grid;
-  gap: 28px;
+  gap: 14px;
 }
 .page section + section {
-  margin-top: 28px;
+  margin-top: 14px;
 }
 .columns > section + section {
   margin-top: 0;
@@ -131,7 +152,7 @@ code {
 @media (min-width: 720px) {
   .columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 36px;
+    align-items: start;
   }
   .columns.wide-right {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
@@ -176,9 +197,28 @@ code {
   }
 }
 
+.panel,
+.card.need {
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--glass-lit), var(--glass);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+}
+.panel {
+  padding: 16px 18px;
+}
+.panel > h2,
+.part {
+  font-size: 17px;
+  letter-spacing: -0.015em;
+}
+
 .offline {
-  padding: 8px 18px;
-  background: #3a2422;
+  margin: 14px 18px 0;
+  padding: 9px 16px;
+  border: 1px solid rgb(255 125 92 / 0.3);
+  border-radius: 14px;
+  background: #35231f;
   color: #ffc2b5;
   font-size: 14px;
 }
@@ -204,10 +244,18 @@ code {
   align-items: flex-end;
   gap: 8px 18px;
   padding: calc(36px + env(safe-area-inset-top)) 18px 18px;
-  background: var(--card) center 30% / cover;
+}
+.hero[style] {
+  align-content: flex-end;
+  min-height: 190px;
+  margin: calc(14px + env(safe-area-inset-top)) 18px 0;
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: center 30% / cover;
 }
 .hero h1 {
-  font-size: 56px;
+  font-size: 64px;
   line-height: 0.95;
   font-weight: 600;
   letter-spacing: -0.035em;
@@ -218,22 +266,23 @@ code {
 }
 .hero span {
   display: block;
-  color: #d3d3da;
+  color: #d6d6da;
 }
 @media (min-width: 720px) {
   .hero {
-    padding: 32px 32px 20px;
+    padding: 32px 32px 4px;
   }
   .hero[style] {
-    min-height: 190px;
+    margin: 24px 32px 0;
+    padding: 20px 24px;
   }
 }
 
 .page > h1 {
-  font-size: 25px;
+  font-size: 30px;
   line-height: 1.2;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 620;
+  letter-spacing: -0.03em;
   margin-bottom: 14px;
 }
 h2 {
@@ -246,7 +295,7 @@ h2 {
 }
 .lead {
   max-width: 62ch;
-  margin: -8px 0 20px;
+  margin: 0 0 14px;
   color: var(--soft);
 }
 .quiet {
@@ -263,14 +312,14 @@ h2 {
 .btn {
   min-height: 42px;
   padding: 0 14px;
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--button);
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
 }
 .btn:hover {
-  background: #3d3d43;
+  background: var(--button-hover);
 }
 .btn.primary {
   background: var(--text);
@@ -282,6 +331,9 @@ h2 {
 .btn.plain {
   background: none;
   color: var(--soft);
+}
+.btn.plain:hover {
+  background: var(--raised);
 }
 .btn:disabled {
   opacity: 0.5;
@@ -313,8 +365,9 @@ h2 {
   gap: 8px;
   max-width: 760px;
   padding: 6px 6px 6px 16px;
-  background: var(--field);
-  border-radius: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 17px;
+  background: var(--glass);
 }
 .command:focus-within {
   outline: 2px solid var(--run);
@@ -334,7 +387,7 @@ textarea::placeholder {
 }
 .hint {
   min-height: 20px;
-  margin: 7px 4px 22px;
+  margin: 7px 4px 16px;
   font-size: 13px;
   color: var(--quiet);
 }
@@ -404,9 +457,13 @@ select {
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 11px;
   background: var(--field);
   font-size: 16px;
+}
+select,
+option {
+  background-color: var(--solid);
 }
 .undo {
   display: flex;
@@ -415,8 +472,8 @@ select {
   gap: 12px;
   margin-top: 8px;
   padding: 8px 8px 8px 14px;
-  border-radius: 10px;
-  background: var(--card);
+  border-radius: 14px;
+  background: var(--raised);
   color: var(--soft);
   font-size: 14px;
 }
@@ -438,17 +495,24 @@ select {
   background: var(--ok);
 }
 
+/* Inside a panel, so a plain tint: glass on glass turns muddy. */
 .card {
   padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--card);
+  border-radius: 14px;
+  background: var(--raised);
 }
-.need {
+.card.need {
   display: grid;
   gap: 10px;
+  padding: 16px 18px;
+}
+.needs > h2 {
+  margin: 4px 4px 10px;
+  font-size: 17px;
+  letter-spacing: -0.015em;
 }
 .need + .need {
-  margin-top: 8px;
+  margin-top: 10px;
 }
 h3 {
   font-size: 16px;
@@ -542,7 +606,7 @@ a.btn {
   margin: 0;
   overflow-x: auto;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--field);
   font-size: 13px;
 }
@@ -554,7 +618,7 @@ a.btn {
 .facts dt {
   color: var(--quiet);
 }
-.search {
+.panel > .search {
   margin-bottom: 8px;
 }
 .page-row {
@@ -562,14 +626,14 @@ a.btn {
   width: calc(100% + 20px);
   margin: 0 -10px;
   padding: 9px 10px;
-  border-radius: 9px;
+  border-radius: 12px;
 }
 .page-row:hover,
 .page-row[aria-current] {
-  background: var(--card);
+  background: var(--raised);
 }
 .doc {
-  margin-bottom: 28px;
+  margin-bottom: 14px;
   scroll-margin-top: 14px;
   color: var(--soft);
 }
@@ -596,7 +660,7 @@ a.btn {
 .doc pre {
   overflow-x: auto;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--field);
 }
 .doc strong {

@@ -65,13 +65,13 @@ export function Wiki() {
 
   return (
     <>
-      <h2>Wiki</h2>
+      <h2 className="part">Wiki</h2>
       <p className="lead">
         The notes your agents read before they start. They read the index first,
         then only the pages they need.
       </p>
       <div className="columns wide-right">
-        <section>
+        <section className="panel">
           <input
             className="search"
             type="search"
@@ -111,7 +111,7 @@ export function Wiki() {
             </p>
           )}
           {page && (
-            <article ref={article} className="card doc">
+            <article ref={article} className="panel doc">
               <h2>{page.title}</h2>
               <p className="quiet">
                 {page.updated
@@ -141,7 +141,7 @@ export function Wiki() {
               </Markdown>
             </article>
           )}
-          <section>
+          <section className="panel">
             <h2>Health</h2>
             {info.problems.length === 0 ? (
               <p className="quiet">

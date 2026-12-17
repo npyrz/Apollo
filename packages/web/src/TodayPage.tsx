@@ -49,7 +49,7 @@ export function TodayPage({
         <div className={state.computers.length > 0 ? "columns wide-left" : ""}>
           <div>
             <NeedsYou state={state} reload={reload} />
-            <section>
+            <section className="panel">
               <h2>Today</h2>
               <TodoRows
                 todos={today}
@@ -59,7 +59,7 @@ export function TodayPage({
             </section>
           </div>
           {state.computers.length > 0 && (
-            <section>
+            <section className="panel">
               <h2>Agents</h2>
               <AgentRows state={state} reload={reload} most={8} />
             </section>
