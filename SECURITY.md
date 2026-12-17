@@ -32,10 +32,16 @@ It's early and hasn't had a security audit. These are the limits it's built arou
 
 - It's optional, and nothing of Apollo is on the public internet without it. It has no key until you make one.
 - It answers one path, and only if Amazon signed the request in the last few minutes, for your skill and your Amazon account.
-- Its key can read the words of today's unfinished to-dos, add one, list the names of your projects, and save a draft for an agent. It can't change or delete a to-do, see your agents, or see, start or discard a draft. `npm run door-key -- off` cancels it at once.
+- Its key can read the words of today's unfinished to-dos, add one, list the names of your projects, save a draft for an agent, and change the lights (unless locked). It can't change or delete a to-do, see your agents, see, start or discard a draft, change the lights lock, or read any lights settings. `npm run door-key -- off` cancels it at once.
 - Anyone who can talk to your Echo can do those things. A draft does nothing until you press Start, so read one marked "from Alexa" before you do.
 - What you say is kept out of its log. Amazon keeps its own voice history, which you can delete in the Alexa app.
 - It runs on the hub's computer, so run it as an account that can't open your files. If it were broken into, it could still connect to other programs listening on that computer.
+
+**Lights**
+
+- Lights settings (a Tuya Access ID and Secret and Device ID, or a `.env` path) live in your environment, that `.env`, or `config.toml` in `~/.apollo`. They are never stored in Apollo's database, never sent to a browser or to Alexa, and never written to a log. The state Apollo sends out is words only: on or off, a colour name, a brightness.
+- The lock stops Alexa and any Discord bot sharing the state file. It never locks out a signed-in browser, which is how you unlock it again.
+- A `command` provider is a program you chose, run without a shell and given nothing but fixed arguments from `config.toml` plus a JSON request on stdin. What it prints on stderr can reach the screen, so a program of your own shouldn't print secrets.
 
 **Your agents**
 

@@ -9,9 +9,9 @@ Apollo works on one computer. This page shows it spread over a house: an old lap
 | A laptop you carry | Agents work here too, when it's awake | T3 Code and the companion |
 | Phone | See what needs you, answer, press Start | Only a browser |
 | Roku TV | Shows today's to-dos and your agents | [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) |
-| Echo | Hears to-dos and drafts prompts | Nothing of yours. The skill runs on the spare laptop |
+| Echo | Hears to-dos and drafts prompts, and changes the lights | Nothing of yours. The skill runs on the spare laptop |
 
-Everything talks to the hub, and your computers connect out to it. The only part on the public internet is the [front door](../README.md#connect-alexa), and only if you use Alexa.
+Everything talks to the hub, and your computers connect out to it. The only part on the public internet is the [front door](../README.md#connect-alexa), and only if you use Alexa. Lights are the same shape: the hub talks to Tuya's cloud (or a program you name) when asked, and the strip needs no new door — see [the lights guide](lights.md).
 
 ## When something is off
 

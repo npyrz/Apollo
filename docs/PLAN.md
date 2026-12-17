@@ -13,7 +13,7 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 | 3 | T3 Code | `apollo/3-t3-code` | Built. Reading and starting have run against the real T3 Code. A Windows PC and a Mac have been connected at once. Still to see: a real answer, and an agent started on the Mac |
 | 4 | Dashboard and TV | `apollo/4-tv` | Browser dashboard and optional TV feed built. Cards verified on a Roku. Phone-to-TV updates, switching back to news and arranging the widgets still need an on-device check |
 | 5 | Cloud assistants: Dot and Duet | | Planned |
-| 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts. A real Echo has read the list. Still to see there: adding a to-do and drafting a prompt. Asking about agents isn't built |
+| 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts, and lights. A real Echo has read the list. Still to see there: adding a to-do, drafting a prompt, and changing a light by voice. Asking about agents isn't built |
 | 7 | Extras | | Planned |
 
 ## What runs where
@@ -91,7 +91,7 @@ The front door: a separate process with its own limited key, and the only part o
 - One command that sets the hub or companion to start with the computer. For now [the guide](whole-setup.md#start-things-by-themselves) has the steps for each system.
 - [vm-it](https://github.com/npyrz/vm-it) machines, listed as VMs with whether they're up and a button to open them. Built. vm-it already does files, a shell, vitals and restarts, so by rule 6 Apollo links to it and doesn't copy it. Showing vitals in Apollo would need a vm-it key that can only read, so it waits until someone wants it.
 - A choice of computer next to **Start**. Today Apollo picks the first one by name that's on and has the project.
-- Lights and calendar.
+- Lights. Built: a Tuya strip (the default provider, ported from [discord-lights](https://github.com/npyrz/discord-lights)) controlled from the System page and by voice, with a lock shared with the Discord bot through its state file. Any other strip or program plugs in through a `command` provider that speaks JSON — see [the lights guide](lights.md). Built means tested against fakes and a real Tuya sign-in; switching a real strip from Apollo itself, and saying so to a real Echo, still need seeing. Calendar is still to do.
 
 ## Not planned
 
