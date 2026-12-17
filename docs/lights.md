@@ -181,10 +181,15 @@ lights besides you in the web app. Turn it off and:
 - **"Couldn't sign in to Tuya."** The Access ID/Secret pair doesn't match
   the project. Copy them again from iot.tuya.com; a secret with a trailing
   space fails this way.
-- **"IoT Core service subscription has expired."** Tuya's free IoT Core
-  trial in your cloud project has run out. Renew or extend it in
-  iot.tuya.com (projects stop calling devices until you do). The Discord
-  bot hits the same wall.
+- **"IoT Core service subscription has expired."** (error `28841002`)
+  Tuya's free IoT Core trial for the project has run out — the project
+  list page shows no expiry or warning, and Tuya sends no email. Extend
+  it at iot.tuya.com: **Upgrade IoT Core Plan** (top of Project
+  Management) → Trial edition, or **Cloud → Cloud Services → IoT Core →
+  My Subscriptions → Subscribed Resources → Extend Trial Period**. It's
+  free, in chunks of a few months, and usually approved within minutes
+  (officially up to 1–2 workdays). Every cloud call is refused until
+  then — the Discord bot included — but your keys and signing are fine.
 - **"Tuya refused… codes tried: …"** Your strip rejected a code. Apollo
   asks each strip which codes it supports, like discord-lights does; if
   yours uses others, the codes in the message are the ones to compare

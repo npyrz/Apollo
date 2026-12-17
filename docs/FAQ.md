@@ -124,10 +124,14 @@ the skill again, or the phrases won't exist there yet.
 
 ### It says "IoT Core service subscription has expired."
 
-Tuya's free IoT Core trial in your cloud project has run out, and until
-you renew or extend it at iot.tuya.com the cloud won't call your strip —
-the Discord bot included. Apollo's signing and your keys are fine; it is
-telling you exactly what Tuya said.
+Tuya's free IoT Core trial for the project has run out (error `28841002`),
+and until you extend it every cloud call is refused — the Discord bot
+included. The Project Management list never shows an expiry and Tuya
+sends no warning, which is why it looks fine there. The fix is at
+iot.tuya.com: **Upgrade IoT Core Plan** at the top of that page (or
+**Cloud → Cloud Services → IoT Core → My Subscriptions → Extend Trial
+Period**), free, usually approved within minutes. Your signing and keys
+are fine; Tuya is telling you exactly what it said.
 
 ### The panel says Tuya refused, and lists codes. What now?
 
