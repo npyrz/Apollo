@@ -624,6 +624,17 @@ h3 {
   gap: 6px;
   align-items: center;
 }
+.vm-form input:first-child {
+  grid-column: 1 / -1;
+}
+@media (min-width: 720px) {
+  .reply.vm-form {
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr) auto;
+  }
+  .vm-form input:first-child {
+    grid-column: auto;
+  }
+}
 .reply input,
 .need textarea,
 select {

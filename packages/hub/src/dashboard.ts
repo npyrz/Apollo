@@ -86,7 +86,12 @@ function display(feed: DashboardFeed, raw: unknown): DashboardCard[] {
   ];
 }
 
-async function bytes(url: URL, mime: string, max: number): Promise<Buffer> {
+/** Reads a small reply, and gives up on a slow, large or redirected one. */
+export async function bytes(
+  url: URL,
+  mime: string,
+  max: number,
+): Promise<Buffer> {
   const response = await fetch(url, {
     redirect: "error",
     signal: AbortSignal.timeout(4000),

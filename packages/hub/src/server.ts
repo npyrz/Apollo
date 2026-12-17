@@ -40,6 +40,7 @@ import { MapError, RouteMap } from "./map.js";
 import { Todos } from "./todos.js";
 import { setTvCardsEnabled, tvCardsEnabled } from "./tv-settings.js";
 import { VERSION } from "./version.js";
+import { vmAddress, Vms } from "./vms.js";
 import type { Wiki } from "./wiki.js";
 
 declare module "fastify" {
@@ -116,6 +117,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   const live = new Live();
   const agents = new Agents(db, now, history, () => live.changed());
   const door = new Door(db);
+  const vms = new Vms(db);
   const map = new RouteMap(config.wikiFolder);
   const dashboard = new DashboardSources(config.dashboard);
   const headerFile = join(config.home, "header.jpg");
@@ -406,6 +408,39 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   app.delete<ById>("/api/computers/:id", (request) => {
     const name = agents.removeComputer(request.params.id);
     history.add(deviceName(request), `Removed the computer ${name}`);
+    return ok;
+  });
+
+  // Spare computers looked after with vm-it
+
+  app.get("/api/vms", () => vms.list());
+
+  app.post("/api/vms", (request, reply) => {
+    const body = z
+      .strictObject({
+        name: z.string().trim().min(1, "Give it a name.").max(40),
+        address: z.string().max(200),
+      })
+      .parse(request.body);
+    const address = vmAddress(body.address);
+    if (!address)
+      return reply.code(400).send({
+        error:
+          'Use the address vm-it opens at, such as "old-laptop" or "http://old-laptop:8420".',
+      });
+    if (!vms.add(body.name, address))
+      return reply
+        .code(409)
+        .send({ error: `You already have one called ${body.name}.` });
+    history.add(deviceName(request), `Added the VM ${body.name}`);
+    return ok;
+  });
+
+  app.delete<ById>("/api/vms/:id", (request, reply) => {
+    const name = vms.remove(request.params.id);
+    if (name === undefined)
+      return reply.code(404).send({ error: "That VM is already gone." });
+    history.add(deviceName(request), `Removed the VM ${name}`);
     return ok;
   });
 
