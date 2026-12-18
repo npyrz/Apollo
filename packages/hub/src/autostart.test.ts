@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -211,6 +217,9 @@ it("starts a new log past 1 MB, keeping the last one", () => {
     );
     write("more\n");
     expect(readFileSync(file, "utf8")).toBe("fresh\nmore\n");
+    // The hub's log can hold its setup code.
+    if (process.platform !== "win32")
+      expect(statSync(file).mode & 0o777).toBe(0o600);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -415,7 +424,9 @@ describe("the launcher", () => {
   const WARN = "--disable-warning=ExperimentalWarning";
 
   it("keeps the part's output in its log, with the data folder it was given", () => {
-    const home = mkdtempSync(join(tmpdir(), "apollo-run-"));
+    const scratch = mkdtempSync(join(tmpdir(), "apollo-run-"));
+    // Not there yet, as before a part's first start.
+    const home = join(scratch, "data");
     try {
       const r = spawnSync(process.execPath, [WARN, run, "tv", home], {
         encoding: "utf8",
@@ -426,8 +437,12 @@ describe("the launcher", () => {
       const log = readFileSync(join(home, "tv.log"), "utf8");
       expect(log).toMatch(/^\n--- .* ---\n/);
       expect(log).toContain(join(home, "tv.toml"));
+      if (process.platform !== "win32") {
+        expect(statSync(home).mode & 0o777).toBe(0o700);
+        expect(statSync(join(home, "tv.log")).mode & 0o777).toBe(0o600);
+      }
     } finally {
-      rmSync(home, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
     }
   });
 

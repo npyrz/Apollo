@@ -28,7 +28,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | TV dashboard on a Roku | Today and Agents verified on a Roku. Arranging the widgets, and the two for Claude Duet and Dot, are built and [tried only in a Roku simulator so far](docs/PLAN.md#where-things-stand) |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
 | Claude Duet and OpenAI's Dot: read today's list, suggest to-dos, draft prompts for agents | Works, [suggesting and drafting tried only on made-up data](docs/PLAN.md#where-things-stand) |
-| One command to start the hub, TV feed or companion with the computer | Works on Linux, and for the companion on Windows. [Not yet seen](docs/PLAN.md#where-things-stand) with Windows starting up, or on a Mac |
+| One command to start the hub, TV feed or companion with the computer | Works on Linux, tried in WSL, and for the companion on Windows. [Not yet seen](docs/PLAN.md#where-things-stand): Windows starting up, a Windows sign-in, and a Mac |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
 

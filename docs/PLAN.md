@@ -14,7 +14,7 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 | 4 | Dashboard and TV | `apollo/4-tv` | Built. Today and Agents have been seen on a Roku, which now runs the TV app with the new widgets. Still to see there: arranging them, the two for Claude Duet and Dot, and a to-do ticked on the phone |
 | 5 | Cloud assistants: Dot and Duet | `apollo/5-cloud-assistants` | Built. On a real hub, Duet has read the list through the real link, and Dot through the tunnel. Each has suggested a to-do and drafted a prompt on a scratch hub. Still to see: those two on a real hub |
 | 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts. A real Echo has read the list. Still to see there: adding a to-do and drafting a prompt. Asking about agents isn't built |
-| 7 | Extras | | Partly built: VMs, and `npm run autostart`. On Linux the hub came back by itself after a restart, before anyone signed in. On Windows the companion has been started, replaced and removed. Still to see: the hub and TV feed starting with Windows, the companion at a Windows sign-in, and anything on a Mac |
+| 7 | Extras | | Partly built: VMs, and `npm run autostart`. On Linux, in WSL, the hub came back by itself after Linux restarted, before anyone signed in. On Windows the companion has been started, replaced and removed. Still to see: the hub and TV feed starting with Windows, the companion at a Windows sign-in, and anything on a Mac |
 
 ## What runs where
 

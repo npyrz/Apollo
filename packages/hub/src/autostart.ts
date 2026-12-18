@@ -215,7 +215,8 @@ export function keepLog(file: string) {
   if (existsSync(file) && statSync(file).size > 1_000_000)
     renameSync(file, file.replace(/\.log$/, ".old.log"));
   return ((chunk: string | Uint8Array, encoding?: unknown, done?: unknown) => {
-    appendFileSync(file, chunk);
+    // The hub's log can hold its setup code, so only you can read it.
+    appendFileSync(file, chunk, { mode: 0o600 });
     const callback = typeof encoding === "function" ? encoding : done;
     if (typeof callback === "function") (callback as () => void)();
     return true;

@@ -6,6 +6,7 @@
  * A task has no window to print to, so everything goes to a log in the data
  * folder. The part runs in this same process, so stopping the task stops it.
  */
+import { mkdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,8 @@ if (!isPart(part) || !home) {
   process.exit(2);
 }
 
+// The log comes first, before the part makes its folder. Same rights as the hub gives it.
+mkdirSync(home, { recursive: true, mode: 0o700 });
 const log = keepLog(join(home, `${part}.log`));
 process.stdout.write = log;
 process.stderr.write = log;
