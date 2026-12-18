@@ -40,7 +40,10 @@ const sys: Sys = {
         (error, stdout, stderr) =>
           done({ ok: !error, out: `${stdout}${stderr}` }),
       );
-      child.stdin?.end(input ?? "");
+      // A program that exits without reading its input breaks the pipe. That's fine.
+      child.stdin?.on("error", () => {});
+      if (input === undefined) child.stdin?.end();
+      else child.stdin?.end(input);
     }),
   read: (file) => {
     try {
