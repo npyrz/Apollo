@@ -14,7 +14,7 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 | 4 | Dashboard and TV | `apollo/4-tv` | Built. Today and Agents have been seen on a Roku, which now runs the TV app with the new widgets. Still to see there: arranging them, the two for Claude Duet and Dot, and a to-do ticked on the phone |
 | 5 | Cloud assistants: Dot and Duet | `apollo/5-cloud-assistants` | Built. On a real hub, Duet has read the list through the real link, and Dot through the tunnel. Each has suggested a to-do and drafted a prompt on a scratch hub. Still to see: those two on a real hub |
 | 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts. A real Echo has read the list. Still to see there: adding a to-do and drafting a prompt. Asking about agents isn't built |
-| 7 | Extras | | Planned |
+| 7 | Extras | | Partly built: VMs, and `npm run autostart`. On Linux the hub came back by itself after a restart, before anyone signed in. On Windows the companion has been started, replaced and removed. Still to see: the hub and TV feed starting with Windows, the companion at a Windows sign-in, and anything on a Mac |
 
 ## What runs where
 
@@ -136,7 +136,7 @@ The front door: a separate process with its own limited key, and the only part o
 ### 7. Extras
 
 - A weekly draft that asks an agent to suggest wiki updates from finished threads. You accept or refuse each change.
-- One command that sets the hub or companion to start with the computer. For now [the guide](whole-setup.md#start-things-by-themselves) has the steps for each system.
+- `npm run autostart`, one command that starts the hub, the TV feed or the companion with the computer. Built. It makes a task on Windows, a systemd user service on Linux and a launch agent on a Mac, and never replaces one it didn't make. [The guide](whole-setup.md#start-things-by-themselves) says what it sets up.
 - [vm-it](https://github.com/npyrz/vm-it) machines, listed as VMs with whether they're up and a button to open them. Built. vm-it already does files, a shell, vitals and restarts, so by rule 6 Apollo links to it and doesn't copy it. Showing vitals in Apollo would need a vm-it key that can only read, so it waits until someone wants it.
 - A choice of computer next to **Start**. Today Apollo picks the first one by name that's on and has the project.
 - Lights and calendar.

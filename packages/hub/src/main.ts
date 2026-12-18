@@ -17,6 +17,7 @@ const HELP = `Usage:
   npm run door-key -- mcp-key-off
                                 Blank it, which shuts Duet out and nobody else
   npm run reset-password        Forget the password and sign every device out
+  npm run autostart             Start the hub, TV feed or companion with the computer
 `;
 
 async function main(
