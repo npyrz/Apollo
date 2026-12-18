@@ -43,7 +43,8 @@ interface Manager {
   where(part: Part): string;
   found(part: Part): Promise<Found>;
   stop(part: Part): Promise<void>;
-  put(part: Part): Promise<void>;
+  /** Sets it up and starts it. Returns anything the person still has to do. */
+  put(part: Part): Promise<string | undefined>;
   drop(part: Part): Promise<void>;
   state(part: Part): Promise<string>;
 }
@@ -59,7 +60,7 @@ export async function install(part: Part, place: Place, sys: Sys) {
   const need = NEEDS[part];
   if (need && sys.read(pathFor(place).join(place.home, need)) === undefined)
     throw new Refused(
-      `There's no ${need} in ${place.home}. Set the ${part} up and run it once by hand first.`,
+      `There's no ${need} in ${place.home}. Set up the ${part === "tv" ? "TV feed" : part} and run it once by hand first.`,
     );
   const m = manager(place, sys);
   const found = await m.found(part);
@@ -71,8 +72,9 @@ export async function install(part: Part, place: Place, sys: Sys) {
   if (found === "ours") await m.stop(part);
   const log = names(part, place).log;
   const before = sys.read(log) ?? "";
-  await m.put(part);
+  const todo = await m.put(part);
   sys.say(`${part}: starts with the computer, from ${place.repo}`);
+  if (todo) sys.say(todo);
   if (
     place.platform === "darwin" &&
     /\/(Desktop|Documents|Downloads)(\/|$)/.test(place.repo)
@@ -211,6 +213,7 @@ class TaskScheduler implements Manager {
             : ""),
       );
     await this.schtasks("/Run", "/TN", name);
+    return undefined;
   }
 
   async drop(part: Part) {
@@ -257,9 +260,8 @@ class Systemd implements Manager {
     await this.systemctl("restart", unit);
     // Without lingering, user services wait for you to sign in.
     if (atBoot(part) && !(await this.sys.run("loginctl", ["enable-linger"])).ok)
-      this.sys.say(
-        "To start it before you sign in, run: sudo loginctl enable-linger $USER",
-      );
+      return "To start it before you sign in, run: sudo loginctl enable-linger $USER";
+    return undefined;
   }
   async drop(part: Part) {
     await this.systemctl("disable", "--now", names(part, this.place).unit);
@@ -301,6 +303,7 @@ class Launchd implements Manager {
       this.file(part),
     ]);
     if (!r.ok) throw new Refused(`launchd didn't take it: ${r.out.trim()}`);
+    return undefined;
   }
   async drop(part: Part) {
     await this.stop(part);

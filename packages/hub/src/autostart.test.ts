@@ -360,6 +360,15 @@ describe("on Linux", () => {
       "systemctl --user disable --now apollo-hub.service",
     );
   });
+
+  it("says what's left to do when it can't start before sign-in", async () => {
+    const pc = computer({}, (cmd) => ({ ok: cmd !== "loginctl", out: "" }));
+    await install("hub", linux, pc.sys);
+    expect(pc.said.slice(0, 2)).toEqual([
+      `hub: starts with the computer, from ${linux.repo}`,
+      "To start it before you sign in, run: sudo loginctl enable-linger $USER",
+    ]);
+  });
 });
 
 describe("the launcher", () => {
