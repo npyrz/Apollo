@@ -222,6 +222,7 @@ function computer(
   answer: (
     cmd: string,
     args: string[],
+    input?: string,
   ) => { ok: boolean; out: string } = () => ({
     ok: true,
     out: "",
@@ -231,9 +232,9 @@ function computer(
   const said: string[] = [];
   const utf16: string[] = [];
   const sys: Sys = {
-    run: async (cmd, args) => {
+    run: async (cmd, args, input) => {
       calls.push([cmd, ...args].join(" "));
-      return answer(cmd, args);
+      return answer(cmd, args, input);
     },
     read: (file) => files[file],
     write: (file, text, wide) => {
@@ -281,6 +282,8 @@ describe("on Windows", () => {
     const log = "C:\\Users\\you\\.apollo\\companion.log";
     const runJs = `"C:\\Users\\you\\Tom & Jerry's Apollo\\packages\\hub\\dist\\run.js"`;
     const left = `123\t"C:\\Program Files\\nodejs\\node.exe" --disable-warning=ExperimentalWarning ${runJs} companion C:\\Users\\you\\.apollo --with-parent`;
+    // The last setup may have run from another copy of Apollo.
+    const moved = `789\tnode.exe C:\\old\\packages\\hub\\dist\\run.js companion C:\\Users\\you\\.apollo --with-parent`;
     const other = `456\tnode.exe ${runJs} companion C:\\Users\\you\\.apollo2 --with-parent`;
     const pc = computer({ ...winSetUp, [log]: "old\n" }, (cmd, args) => {
       if (args[0] === "/Query")
@@ -289,7 +292,7 @@ describe("on Windows", () => {
         pc.files[log] +=
           "--- today ---\nConnecting to https://laptop.example.ts.net\n";
       if (cmd === "powershell.exe")
-        return { ok: true, out: `${left}\r\n${other}\r\n` };
+        return { ok: true, out: `${left}\r\n${moved}\r\n${other}\r\n` };
       return { ok: true, out: "" };
     });
     await install("companion", windows, pc.sys);
@@ -302,6 +305,7 @@ describe("on Windows", () => {
       "schtasks.exe /Run",
     ]);
     expect(pc.calls).toContain("kill 123");
+    expect(pc.calls).toContain("kill 789");
     expect(pc.calls).not.toContain("kill 456");
     expect(pc.utf16).toEqual(["C:\\Temp\\apollo-companion-task.xml"]);
     expect(pc.files["C:\\Temp\\apollo-companion-task.xml"]).toBeUndefined();
@@ -309,14 +313,39 @@ describe("on Windows", () => {
     expect(pc.said.join("\n")).not.toContain("old");
   });
 
-  it("says a boot task needs an administrator when Windows refuses", async () => {
-    const pc = computer({}, (cmd, args) =>
-      args[0] === "/Create"
-        ? { ok: false, out: "ERROR: Access is denied.\r\n" }
-        : { ok: args[0] !== "/Query", out: "" },
+  it("leaves the hub running when this terminal couldn't set it up again", async () => {
+    const pc = computer({}, (cmd, args, input) =>
+      args[0] === "/Query"
+        ? { ok: true, out: windowsTask("hub", windows) }
+        : input?.includes("IsInRole")
+          ? { ok: true, out: "False\r\n" }
+          : {
+              ok: true,
+              out: "123\tnode.exe C:\\a\\run.js hub C:\\Users\\you\\.apollo",
+            },
     );
     await expect(install("hub", windows, pc.sys)).rejects.toThrow(
-      /Access is denied\.\nStarting before anyone signs in needs an administrator/,
+      /needs an administrator/,
+    );
+    await expect(remove("hub", windows, pc.sys)).rejects.toThrow(
+      /needs an administrator/,
+    );
+    expect(
+      pc.calls.filter((c) => /\/End|\/Create|\/Delete|kill/.test(c)),
+    ).toEqual([]);
+  });
+
+  it("says why when Windows won't make the task", async () => {
+    const pc = computer({}, (cmd, args, input) =>
+      args[0] === "/Create"
+        ? { ok: false, out: "ERROR: The task XML is malformed.\r\n" }
+        : {
+            ok: args[0] !== "/Query",
+            out: input?.includes("IsInRole") ? "True" : "",
+          },
+    );
+    await expect(install("hub", windows, pc.sys)).rejects.toThrow(
+      "Windows didn't make the task: ERROR: The task XML is malformed.",
     );
     expect(pc.calls.some((c) => c.includes("/Run"))).toBe(false);
   });
@@ -351,7 +380,8 @@ describe("on Linux", () => {
       "systemctl --user daemon-reload",
       "systemctl --user enable apollo-hub.service",
       "systemctl --user restart apollo-hub.service",
-      "loginctl enable-linger",
+      "loginctl show-user you -p Linger --value",
+      "loginctl enable-linger you",
     ]);
 
     await remove("hub", linux, pc.sys);
@@ -362,12 +392,20 @@ describe("on Linux", () => {
   });
 
   it("says what's left to do when it can't start before sign-in", async () => {
-    const pc = computer({}, (cmd) => ({ ok: cmd !== "loginctl", out: "" }));
+    const pc = computer({}, (cmd) => ({ ok: cmd !== "loginctl", out: "no" }));
     await install("hub", linux, pc.sys);
     expect(pc.said.slice(0, 2)).toEqual([
       `hub: starts with the computer, from ${linux.repo}`,
-      "To start it before you sign in, run: sudo loginctl enable-linger $USER",
+      "To start it before you sign in, run: sudo loginctl enable-linger you",
     ]);
+
+    const on = computer({}, (cmd) => ({
+      ok: true,
+      out: cmd === "loginctl" ? "yes\n" : "",
+    }));
+    await install("hub", linux, on.sys);
+    expect(on.calls).not.toContain("loginctl enable-linger you");
+    expect(on.said.join("\n")).not.toContain("sudo");
   });
 });
 

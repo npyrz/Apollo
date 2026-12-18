@@ -2,7 +2,6 @@
 import { posix } from "node:path";
 import {
   atBoot,
-  command,
   launchAgent,
   MARK,
   names,
@@ -42,6 +41,8 @@ interface Manager {
   /** How a person would find it: a task's name, or a file. */
   where(part: Part): string;
   found(part: Part): Promise<Found>;
+  /** Refuses, before anything is stopped, if this terminal can't change the part. */
+  ready(part: Part): Promise<void>;
   stop(part: Part): Promise<void>;
   /** Sets it up and starts it. Returns anything the person still has to do. */
   put(part: Part): Promise<string | undefined>;
@@ -69,6 +70,7 @@ export async function install(part: Part, place: Place, sys: Sys) {
       `${m.where(part)} is already there, and autostart didn't make it. ` +
         `Remove it yourself if you want autostart to take over.`,
     );
+  await m.ready(part);
   if (found === "ours") await m.stop(part);
   const log = names(part, place).log;
   const before = sys.read(log) ?? "";
@@ -96,6 +98,7 @@ export async function remove(part: Part, place: Place, sys: Sys) {
     throw new Refused(
       `${m.where(part)} wasn't made by autostart, so it's left as it is.`,
     );
+  await m.ready(part);
   await m.drop(part);
   sys.say(`${part}: stopped, and won't start with the computer.`);
 }
@@ -163,20 +166,41 @@ class TaskScheduler implements Manager {
     return mine(r.ok ? r.out : undefined);
   }
 
-  /** The part's own Node processes, found by the launcher's arguments. */
-  private async running(part: Part) {
-    const r = await this.sys.run(
+  async ready(part: Part) {
+    if (!atBoot(part)) return;
+    const r = await this.powershell(
+      "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)",
+    );
+    if (r.out.trim() !== "True")
+      throw new Refused(
+        "This part starts before anyone signs in, so changing it needs an administrator. " +
+          "Open the terminal with Run as administrator, and run this again.",
+      );
+  }
+
+  private powershell = (script: string) =>
+    this.sys.run(
       "powershell.exe",
       ["-NoProfile", "-NonInteractive", "-Command", "-"],
-      "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n" +
-        `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | ForEach-Object { "$($_.ProcessId)\`t$($_.CommandLine)" }\n`,
+      `[Console]::OutputEncoding = [Text.Encoding]::UTF8\n${script}\n`,
     );
-    const ours = command(part, this.place).slice(2, 5).map(winArg).join(" ");
+
+  /** The part's own Node processes, found by the launcher's arguments. */
+  private async running(part: Part) {
+    const r = await this.powershell(
+      `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | ForEach-Object { "$($_.ProcessId)\`t$($_.CommandLine)" }`,
+    );
+    // Not by the launcher's folder: the last copy may have run from another one.
+    const tail = ` ${[part, this.place.home].map(winArg).join(" ")} `;
     return (
       r.out
         .split(/\r?\n/)
-        // The space keeps C:\data from matching C:\data2.
-        .filter((line) => `${line} `.includes(`${ours} `))
+        // The space after keeps C:\data from matching C:\data2.
+        .filter((line) =>
+          [`run.js${tail}`, `run.js"${tail}`].some((s) =>
+            `${line} `.includes(s),
+          ),
+        )
         .map((line) => Number(line.split("\t")[0]))
         .filter((pid) => pid > 0)
     );
@@ -206,19 +230,21 @@ class TaskScheduler implements Manager {
     );
     this.sys.remove(file);
     if (!made.ok)
-      throw new Refused(
-        `Windows didn't make the task: ${made.out.trim()}` +
-          (atBoot(part)
-            ? "\nStarting before anyone signs in needs an administrator. Open the terminal with Run as administrator, and run this again."
-            : ""),
-      );
+      throw new Refused(`Windows didn't make the task: ${made.out.trim()}`);
     await this.schtasks("/Run", "/TN", name);
     return undefined;
   }
 
   async drop(part: Part) {
     await this.stop(part);
-    await this.schtasks("/Delete", "/TN", names(part, this.place).task, "/F");
+    const r = await this.schtasks(
+      "/Delete",
+      "/TN",
+      names(part, this.place).task,
+      "/F",
+    );
+    if (!r.ok)
+      throw new Refused(`Windows didn't remove the task: ${r.out.trim()}`);
   }
 
   async state(part: Part) {
@@ -248,6 +274,7 @@ class Systemd implements Manager {
       );
     return mine(this.sys.read(this.file(part)));
   }
+  async ready() {}
   async stop(part: Part) {
     await this.systemctl("stop", names(part, this.place).unit);
   }
@@ -259,9 +286,19 @@ class Systemd implements Manager {
     if (!on.ok) throw new Refused(`systemd didn't take it: ${on.out.trim()}`);
     await this.systemctl("restart", unit);
     // Without lingering, user services wait for you to sign in.
-    if (atBoot(part) && !(await this.sys.run("loginctl", ["enable-linger"])).ok)
-      return "To start it before you sign in, run: sudo loginctl enable-linger $USER";
-    return undefined;
+    if (!atBoot(part)) return undefined;
+    const who = this.place.user;
+    const linger = await this.sys.run("loginctl", [
+      "show-user",
+      who,
+      "-p",
+      "Linger",
+      "--value",
+    ]);
+    if (linger.out.trim() === "yes") return undefined;
+    if ((await this.sys.run("loginctl", ["enable-linger", who])).ok)
+      return undefined;
+    return `To start it before you sign in, run: sudo loginctl enable-linger ${who}`;
   }
   async drop(part: Part) {
     await this.systemctl("disable", "--now", names(part, this.place).unit);
@@ -292,6 +329,7 @@ class Launchd implements Manager {
   async found(part: Part) {
     return mine(this.sys.read(this.file(part)));
   }
+  async ready() {}
   async stop(part: Part) {
     await this.sys.run("launchctl", ["bootout", this.target(part)]);
   }
