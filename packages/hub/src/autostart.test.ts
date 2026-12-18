@@ -269,6 +269,21 @@ const winSetUp = {
 };
 
 describe("on Windows", () => {
+  it("asks Task Scheduler whether a part runs", async () => {
+    const pc = computer({}, (cmd, args, input) =>
+      args[0] === "/Query"
+        ? { ok: true, out: windowsTask("hub", windows) }
+        : input?.includes("Get-ScheduledTask -TaskName 'Apollo Hub'")
+          ? { ok: true, out: "Running\r\n" }
+          : { ok: false, out: "" },
+    );
+    await status(windows, pc.sys);
+    expect(pc.said).toContain("  hub        starts with the computer, running");
+    expect(pc.said).toContain(
+      "  tv         starts with the computer, not running now",
+    );
+  });
+
   it("never replaces or removes a task it didn't make", async () => {
     const pc = computer({ ...winSetUp }, (cmd, args) =>
       args[0] === "/Query"

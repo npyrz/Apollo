@@ -248,7 +248,12 @@ class TaskScheduler implements Manager {
   }
 
   async state(part: Part) {
-    return (await this.running(part)).length ? "running" : "not running now";
+    // Not by its processes: without an administrator, the hub's run before
+    // sign-in and hide their command lines. Task Scheduler still knows.
+    const r = await this.powershell(
+      `(Get-ScheduledTask -TaskName '${names(part, this.place).task}').State`,
+    );
+    return r.out.trim() === "Running" ? "running" : "not running now";
   }
 }
 
