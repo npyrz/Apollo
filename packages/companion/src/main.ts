@@ -7,6 +7,8 @@ import { findT3, runner, T3 } from "./t3.js";
 const HELP = `Usage:
   npm run companion             Connect this computer to the hub
   npm run companion -- check    Show what it can see, without contacting the hub
+  npm run autostart -- companion
+                                Start it whenever you sign in
 `;
 
 async function main(command: string): Promise<number> {

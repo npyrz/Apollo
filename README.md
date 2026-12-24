@@ -29,6 +29,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
 | Lights: a Tuya strip from the System page and by voice | Works against a real strip: status, colour and brightness changed through Apollo and read back. [Setup is docs/lights.md](docs/lights.md) |
 | Claude Duet and OpenAI's Dot: read today's list, suggest to-dos, draft prompts for agents | Works, [suggesting and drafting tried only on made-up data](docs/PLAN.md#where-things-stand) |
+| One command to start the hub, TV feed or companion with the computer | Works on Linux, tried in WSL, and for the companion on Windows. [Not yet seen](docs/PLAN.md#where-things-stand): Windows starting up, a Windows sign-in, and a Mac |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
 
@@ -70,7 +71,7 @@ npm start
 2. Enter the code and choose a password.
 3. Type something into "Tell Apollo…" and press Enter. That's your first to-do.
 
-Press Ctrl+C in the window to stop it. To keep it running and start it with the computer, see [Start things by themselves](docs/whole-setup.md#start-things-by-themselves).
+Press Ctrl+C in the window to stop it. To keep it running and start it with the computer, stop it and run `npm run autostart -- hub`. [Start things by themselves](docs/whole-setup.md#start-things-by-themselves) says what that sets up on each system.
 
 ## Use it from your phone
 
@@ -95,7 +96,7 @@ Don't use `tailscale funnel` for the hub. That puts it on the public internet. O
 2. On that computer, download and build Apollo as above. You don't need `npm start` there.
 3. Save the text Apollo shows you as `~/.apollo/companion.toml`, and change the projects to your own.
 4. Run `npm run companion -- check`. It lists the agents it can see, without contacting the hub.
-5. Run `npm run companion` and leave it running, or [start it at sign-in](docs/whole-setup.md#start-things-by-themselves).
+5. Run `npm run companion` and leave it running. Or stop it and run `npm run autostart -- companion`, which [starts it whenever you sign in](docs/whole-setup.md#start-things-by-themselves).
 
 Do the same on every computer where you run agents. Each gets its own name and key.
 
@@ -287,8 +288,8 @@ key = "REPLACE_WITH_GENERATED_KEY"
 ```
 
 Allow inbound TCP on that port from the Roku's address in the host firewall.
-Run `npm run tv` alongside the hub, or
-[start it with the computer](docs/whole-setup.md#the-tv-feed). In CleanYourRoku's private `.env`, set
+Run `npm run tv` alongside the hub, or `npm run autostart -- tv` to
+[start it with the computer](docs/whole-setup.md#start-things-by-themselves). In CleanYourRoku's private `.env`, set
 `DASHBOARD_FEED_URL` to the full feed address
 (`http://<hub-lan-address>:8770/dashboard`) and `DASHBOARD_FEED_KEY` to the TV key
 without the word Bearer. Build and install the zip following the
@@ -326,6 +327,7 @@ This repo holds the app. Everything of yours is in `~/.apollo`, outside the repo
 | `front-door.toml` | If you use Alexa, Duet or Dot: the front door's key, Claude's key, your skill's ID and your account's code |
 | `companion.toml` | On a computer with agents: its key and projects |
 | `companion-jobs/` | On a computer with agents: which jobs have run, so none runs twice |
+| `hub.log`, `tv.log`, `companion.log` | What a part printed while it ran by itself. The hub's shows its setup code, which works until you choose a password |
 | `header.jpg` | Optional. A picture for the top of the Today page |
 
 To restore a copy, stop the hub and put one of the backups in place of `apollo.db`. Delete `apollo.db-wal` and `apollo.db-shm` too, if they're there.

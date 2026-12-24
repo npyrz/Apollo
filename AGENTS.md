@@ -11,6 +11,7 @@ npm run build         # the packages import each other's dist/, so build first
 npm start             # the hub on localhost:7400. Set APOLLO_HOME to a scratch folder first
 npm run companion     # connects this computer's T3 Code to a hub. Add `-- check` to only look
 npm run front-door    # answers Alexa, Duet and Dot. Needs the hub, and a key from `npm run door-key`
+npm run autostart     # starts the hub, TV feed or companion with the computer. Changes the computer: see the rules
 npm run dev           # the web app on localhost:5173, talking to that hub
 npx vitest run packages/hub/src/server.test.ts
 ```
@@ -26,7 +27,7 @@ Never write a real machine name, address, home path, email, account, project nam
 | Package | Owns |
 |---|---|
 | `packages/shared` | Types and rules used by the hub and the web app. No Node imports, because it runs in a browser |
-| `packages/hub` | The one process that holds the data: API, sign-in, database, live updates, backups, wiki, the Map and the job queue. `server.ts` lists every route |
+| `packages/hub` | The one process that holds the data: API, sign-in, database, live updates, backups, wiki, the Map and the job queue. `server.ts` lists every route. `autostart.ts` writes what `npm run autostart` sets up, and `run.ts` is what that runs |
 | `packages/companion` | Runs next to T3 Code. `t3.ts` holds everything that knows about T3 Code, `journal.ts` makes each job run once |
 | `packages/front-door` | The only part on the public internet. Answers Alexa, Claude Duet and Dot. For Alexa, `alexa.ts` holds what it says and `server.ts` who it answers. `mcp.ts` does both for the other two. `link/` is a small Go program that gives it an address, and `npm run check` doesn't cover it: run `go vet`, `go test` and `go build` there |
 | `packages/web` | The web app. It has no powers of its own, only the hub's API |
@@ -45,6 +46,7 @@ Never write a real machine name, address, home path, email, account, project nam
 - The TV feed crosses the home network unencrypted. Send only what has a widget in the saved arrangement, and never a draft's words.
 - The TV app draws the widgets, in [another repo](https://github.com/npyrz/CleanYourRoku). One it doesn't know makes it drop the whole arrangement, so ship a new widget there first and name the version in the README.
 - A phrase in `alexa/en-US.json` needs an answer in `alexa.ts`. While it's asking about a draft, treat whatever comes back as the answer: Amazon may take "add a button" for a to-do. The model has to be pasted into Amazon's console by hand.
+- `npm run autostart` changes the computer. To try it, set a scratch `APOLLO_HOME`, which gets names of its own, and run `off` afterwards. It refuses to replace or remove what it didn't make. Keep it that way.
 - Never run `t3 thread start` or `t3 thread send` for real to test something. Use the stand-in in `t3.test.ts`.
 - Live updates say that something changed, never what. The client fetches the new state, so a screen that was offline can't miss anything.
 - A database migration that has shipped is never edited. Add another.

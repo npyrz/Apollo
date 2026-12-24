@@ -43,58 +43,48 @@ Add it under **VMs** on Apollo's System page to see whether it's up and [open it
 
 ## Start things by themselves
 
-Build Apollo first, and run each part once by hand so you know it works. Then use these from the folder that holds Apollo.
+Build Apollo first, and run each part once by hand so you know it works. Stop it, then run these from the folder that holds Apollo:
 
-Put Apollo's folder in your home folder on a Mac, not on the Desktop or in Documents. macOS can stop background programs from reading those.
-
-### The companion, on Windows
-
-In PowerShell. It has no window, and writes to `~\.apollo\companion.log`.
-
-```powershell
-$node = (Get-Command node).Source
-$log = "$HOME\.apollo\companion.log"
-$run = "--headless powershell -NoProfile -Command `"& '$node' packages\companion\dist\main.js *>> '$log'`""
-Register-ScheduledTask 'Apollo Companion' `
-  -Action (New-ScheduledTaskAction conhost.exe $run -WorkingDirectory $PWD) `
-  -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME),
-    (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)) `
-  -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 `
-    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+```bash
+npm run autostart -- hub          # on the computer that stays on
+npm run autostart -- tv           # there too, if you show Apollo on a Roku
+npm run autostart -- companion    # on each computer with agents
+npm run autostart                 # shows which parts start with this computer
 ```
 
-The 5-minute trigger restarts it if it stopped, and does nothing while it runs. To remove it: `Unregister-ScheduledTask 'Apollo Companion'`.
+Each one starts the part now and whenever the computer starts. It shows the first lines the part printed, so the hub's setup code appears there. After that, each part writes to its own log in `~/.apollo`: `hub.log`, `tv.log` or `companion.log`. If a part stops, it's started again: within 5 minutes on Windows, 10 seconds on Linux and a minute on a Mac.
 
-### The hub, on Windows
+| System | The hub and TV feed | The companion |
+|---|---|---|
+| Windows | A task that starts with the computer, before anyone signs in. Run the command in a terminal opened with **Run as administrator** | A task that starts when you sign in, without a window |
+| Linux | A systemd user service. It starts with the computer once lingering is on. The command turns that on, or tells you how | The same |
+| Mac | A launch agent. It starts when you sign in, not before | The same |
 
-The same idea in a PowerShell opened with **Run as administrator**, so that the hub starts with the computer, before anyone signs in.
+It runs the copy of Apollo you run it from, with the Node you ran it with. Use a copy you don't work on, and leave that folder where it is. On a Mac, keep Apollo's folder in your home folder, not on the Desktop or in Documents. macOS can stop background programs from reading those.
+
+To stop a part and stop it starting: `npm run autostart -- off hub`, and the same for `tv` and `companion`.
+
+### If you set it up by hand before
+
+Earlier versions of this page had you make the tasks and files yourself, with the same names. `npm run autostart` won't touch those, and says so. Remove yours first:
+
+| System | Remove |
+|---|---|
+| Windows | `Stop-ScheduledTask 'Apollo Hub'`, then `Unregister-ScheduledTask 'Apollo Hub'`. The same for `'Apollo TV Feed'` and `'Apollo Companion'` |
+| Mac | `launchctl bootout gui/$(id -u)/apollo.companion`, then delete `~/Library/LaunchAgents/apollo.companion.plist`. The same for the hub's label |
+| Linux | `systemctl --user disable --now apollo-hub`, then delete `~/.config/systemd/user/apollo-hub.service` |
+
+On Windows, stopping a task you made can leave its `node.exe` running. Look before you go on, or the old part keeps running next to the new one. In PowerShell:
 
 ```powershell
-$node = (Get-Command node).Source
-$log = "$HOME\.apollo\hub.log"
-$run = "/c `"`"$node`" --disable-warning=ExperimentalWarning packages\hub\dist\main.js start >> `"$log`" 2>&1`""
-Register-ScheduledTask 'Apollo Hub' `
-  -Action (New-ScheduledTaskAction cmd.exe $run -WorkingDirectory $PWD) `
-  -Principal (New-ScheduledTaskPrincipal "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U) `
-  -Trigger (New-ScheduledTaskTrigger -AtStartup),
-    (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)) `
-  -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit 0 `
-    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Select-Object ProcessId, CommandLine
 ```
+
+End any that runs Apollo's `main.js` or `tv-main.js`, or the companion, with `Stop-Process -Id` and its number. Restarting the computer also clears them.
 
 ### The TV feed
 
-Only if you [show Apollo on a Roku](../README.md#show-apollo-on-a-roku). On Windows, use the hub's commands above with three changes:
-
-| Instead of | Write |
-|---|---|
-| `'Apollo Hub'` | `'Apollo TV Feed'` |
-| `hub.log` | `tv.log` |
-| `main.js start` | `tv-main.js` |
-
-Keep the 5-minute trigger. The feed listens on your home network's address, so it can't start before the Wi-Fi is up, and after a restart its first try often fails. Until the next one, the TV shows news instead of your to-dos.
-
-On a Mac or Linux, copy the hub's file the same way, with another label or name. It runs `packages/hub/dist/tv-main.js` without `start`. Both already try again when a start fails.
+The feed listens on your home network's address, so it can't start before the Wi-Fi is up. After a restart its first try often fails, and the next one works. Until then, the TV shows news instead of your to-dos.
 
 ### The tunnel for Dot, on Windows
 
@@ -136,69 +126,9 @@ It can start before or after the front door. To see that it works, ask Dot for y
 
 Stay on this version until you've tried a newer one by hand. To remove the tunnel, run `Unregister-ScheduledTask 'Apollo Tunnel'`, and delete the key on the OpenAI Platform.
 
-### On a Mac
-
-Save this as `~/Library/LaunchAgents/apollo.companion.plist`. Replace `/Users/you`, and put the result of `which node` in both places that name it.
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>apollo.companion</string>
-  <key>ProgramArguments</key><array>
-    <string>/opt/homebrew/bin/node</string>
-    <string>/Users/you/Apollo/packages/companion/dist/main.js</string>
-  </array>
-  <key>EnvironmentVariables</key><dict>
-    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>60</integer>
-  <key>StandardOutPath</key><string>/Users/you/.apollo/companion.log</string>
-  <key>StandardErrorPath</key><string>/Users/you/.apollo/companion.log</string>
-</dict></plist>
-```
-
-Then start it, now and at every sign-in:
-
-```bash
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/apollo.companion.plist
-```
-
-To remove it, run `launchctl bootout gui/$(id -u)/apollo.companion` and delete the file. For the hub, use another label and log, and `packages/hub/dist/main.js` followed by a `start` argument.
-
-### On Linux
-
-Save this as `~/.config/systemd/user/apollo-hub.service`. Change the folder if yours differs, and the path to Node if `which node` says something else.
-
-```ini
-[Unit]
-Description=Apollo hub
-
-[Service]
-WorkingDirectory=%h/Apollo
-ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning packages/hub/dist/main.js start
-Restart=on-failure
-RestartSec=10
-
-[Install]
-WantedBy=default.target
-```
-
-```bash
-systemctl --user enable --now apollo-hub
-loginctl enable-linger      # start it with the computer, before you sign in
-journalctl --user -u apollo-hub
-```
-
-For the companion, use `packages/companion/dist/main.js` without `start`.
-
 ### After an update
 
-Run `git pull`, `npm install` and `npm run build`, then restart each part. Update the hub first. It keeps a daily copy of your data in `~/.apollo/backups`. If you use the TV feed, restart it right after the hub, because the two share that data.
-
-**On Windows, stopping a task can leave its `node.exe` running,** and the new version then can't start. Restarting the computer clears that up.
+Run `git pull`, `npm install` and `npm run build`. Then restart each part by running `npm run autostart -- hub` again, and the same for the other parts you use. Update the hub first. It keeps a daily copy of your data in `~/.apollo/backups`. If you use the TV feed, restart it right after the hub, because the two share that data.
 
 The TV app updates separately. Before you put a new kind of widget on the TV, [install the version that knows it](../README.md#show-apollo-on-a-roku). An older one goes back to its usual arrangement.
 
