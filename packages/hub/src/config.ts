@@ -35,6 +35,33 @@ const dashboard = z.strictObject({
     .optional(),
 });
 
+/**
+ * Lights. The default provider is Tuya, with the same settings (and the same
+ * variable names) as discord-lights. Everything here is optional, and the
+ * environment wins over this file — see lights.ts for the order.
+ */
+const lights = z.strictObject({
+  /** "tuya" (the default), "command" for a program of your own, or a name. */
+  provider: z.string().trim().min(1).max(40).default("tuya"),
+  /** A .env to read TUYA_* values from, such as a discord-lights .env. */
+  env_file: z.string().min(1).optional(),
+  /** Read and write the shared {"public_access": …} lock here, if at all. */
+  state_file: z.string().min(1).optional(),
+  region: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z]+(?:-[a-z]+)?$/, "Use a Tuya region such as us, eu or cn.")
+    .default("us"),
+  client_id: z.string().trim().max(200).optional(),
+  client_secret: z.string().trim().max(500).optional(),
+  device_id: z.string().trim().max(200).optional(),
+  /** For provider = "command": the program to run. It gets JSON on stdin. */
+  command: z.string().trim().min(1).max(500).optional(),
+  /** Fixed arguments for that program. Never from a request. */
+  args: z.array(z.string().max(500)).max(20).default([]),
+});
+
 const schema = z.strictObject({
   hub: z
     .strictObject({
@@ -53,6 +80,7 @@ const schema = z.strictObject({
     .prefault({}),
   wiki: z.strictObject({ folder: z.string().min(1).optional() }).prefault({}),
   dashboard: dashboard.prefault({}),
+  lights: lights.prefault({}),
 });
 
 export interface Config {
@@ -62,6 +90,11 @@ export interface Config {
   addresses: string[];
   wikiFolder: string;
   dashboard: z.output<typeof dashboard>;
+  lights: z.output<typeof lights> & {
+    /** As loaded: env_file and state_file already made absolute. */
+    envFile?: string | undefined;
+    stateFile?: string | undefined;
+  };
 }
 
 /** Shown to a person, without a stack trace. */
@@ -79,6 +112,18 @@ port = ${DEFAULT_PORT}
 [wiki]
 # Where your notes live. The default is the wiki folder next to this file.
 # folder = "~/notes/wiki"
+
+# Lights are off until you fill these in. The default provider talks to a
+# Tuya (Smart Life) strip. The same names work in your environment or in a
+# .env file; the environment wins. See docs/lights.md in the Apollo repo.
+# [lights]
+# provider = "tuya"
+# env_file = "/home/you/discord-lights/.env"
+# region = "us"
+# client_id = ""
+# client_secret = ""
+# device_id = ""
+# To use a program of your own instead: provider = "command", command = "/path/to/program".
 `;
 
 /** Your data lives here, never in the repo. Tests point APOLLO_HOME elsewhere. */
@@ -116,13 +161,22 @@ export function loadConfig(home: string = apolloHome()): Config {
     );
     throw new SetupError(`Fix these in ${file}:\n${lines.join("\n")}`);
   }
-  const { hub, wiki, dashboard } = result.data;
+  const { hub, wiki, dashboard, lights } = result.data;
   return {
     home,
     port: hub.port,
     addresses: hub.addresses.map((a) => a.toLowerCase()),
     wikiFolder: wiki.folder ? expand(wiki.folder, home) : join(home, "wiki"),
     dashboard,
+    lights: {
+      ...lights,
+      envFile: lights.env_file
+        ? expand(lights.env_file, home)
+        : lights.env_file,
+      stateFile: lights.state_file
+        ? expand(lights.state_file, home)
+        : lights.state_file,
+    },
   };
 }
 

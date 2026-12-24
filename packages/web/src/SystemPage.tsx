@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AddComputer } from "./AddComputer.js";
 import { call, message } from "./api.js";
 import { ComputerRows } from "./ComputerRows.js";
+import { LightsPanel } from "./Lights.js";
 import { TvArrange } from "./TvArrange.js";
 import { VmSettings } from "./Vms.js";
 import { ago } from "./words.js";
@@ -80,6 +81,7 @@ export function SystemPage({
               <AddComputer reload={reload} />
             </section>
             <VmSettings />
+            <LightsPanel />
             <section className="panel">
               <h2>TV</h2>
               <div className="row">

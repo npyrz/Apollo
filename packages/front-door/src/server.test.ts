@@ -23,6 +23,26 @@ function door(change: Partial<DoorParts> = {}) {
       projects: async () => ["Recipes"],
       draft: async (_id, project, text) =>
         void list.push(`${project}: ${text}`),
+      lights: async () => ({
+        configured: true,
+        provider: "tuya",
+        on: true,
+        color: "blue",
+        brightness: 60,
+        mode: "colour",
+        publicAccess: true,
+        problem: null,
+      }),
+      controlLights: async () => ({
+        configured: true,
+        provider: "tuya",
+        on: true,
+        color: "blue",
+        brightness: 60,
+        mode: "colour",
+        publicAccess: true,
+        problem: null,
+      }),
     },
     log: (line) => log.push(line),
     ...change,
@@ -185,7 +205,14 @@ describe("answering", () => {
       throw new Error("the hub answered 401");
     };
     const d = door({
-      hub: { today: fail, add: fail, projects: fail, draft: fail },
+      hub: {
+        today: fail,
+        add: fail,
+        projects: fail,
+        draft: fail,
+        lights: fail,
+        controlLights: fail,
+      },
     });
     expect((await d.post(add("milk"))).text).toContain("can't tell if that");
     expect((await d.post(ask())).text).toContain("isn't answering");

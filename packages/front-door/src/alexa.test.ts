@@ -1,15 +1,37 @@
 import { readFileSync } from "node:fs";
+import type { LightControl, LightState } from "@apollo-hub/shared";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { alexaRequest, cleanItem, reply, spokenList, onceId } from "./alexa.js";
+import {
+  alexaRequest,
+  cleanItem,
+  lightColor,
+  reply,
+  spokenLights,
+  spokenList,
+  onceId,
+} from "./alexa.js";
 
 function hub(list: string[] = [], projects = ["Recipes"]) {
   const ids: string[] = [];
   const drafts: string[][] = [];
+  const controls: LightControl[] = [];
+  const state: LightState = {
+    configured: true,
+    provider: "tuya",
+    on: false,
+    color: null,
+    brightness: null,
+    mode: null,
+    publicAccess: true,
+    problem: null,
+  };
   return {
     list,
     ids,
     drafts,
+    controls,
+    state,
     projects: async () => projects,
     draft: async (id: string, project: string, text: string) => {
       ids.push(id);
@@ -20,8 +42,31 @@ function hub(list: string[] = [], projects = ["Recipes"]) {
       ids.push(id);
       list.push(text);
     },
+    lights: async () => state,
+    controlLights: async (control: LightControl) => {
+      controls.push(control);
+      return state;
+    },
   };
 }
+
+const lightsIntent = (
+  slots: Record<string, string>,
+  name = "SetLightsIntent",
+) =>
+  alexaRequest.parse({
+    session: { new: true },
+    request: {
+      type: "IntentRequest",
+      requestId: "lights-1",
+      intent: {
+        name,
+        slots: Object.fromEntries(
+          Object.entries(slots).map(([k, value]) => [k, { value }]),
+        ),
+      },
+    },
+  });
 
 const intent = (name: string, isNew = true, item?: string) => ({
   session: { new: isNew },
@@ -169,6 +214,64 @@ describe("drafting a prompt", () => {
       request: { type: "LaunchRequest", requestId: "1" },
     };
     expect(alexaRequest.parse(odd).session?.attributes).toBeNull();
+  });
+});
+
+describe("the lights", () => {
+  it("turns them on, changes colour and dims, in one breath", async () => {
+    const h = hub();
+    const r = await reply(
+      lightsIntent({ power: "on", color: "violet", brightness: "50" }),
+      h,
+    );
+    expect(h.controls).toEqual([
+      { power: true, color: "purple", brightness: 50 },
+    ]);
+    expect(r.say).toBe("Lights on, purple, at 50 percent brightness.");
+  });
+
+  it("clamps brightness and knows colour words", async () => {
+    const h = hub();
+    await reply(lightsIntent({ brightness: "150" }), h);
+    expect(h.controls).toEqual([{ brightness: 100 }]);
+    expect(lightColor(" GOLD ")).toBe("yellow");
+    expect(lightColor("chartreuse")).toBeNull();
+  });
+
+  it("asks again when nothing usable was heard", async () => {
+    const h = hub();
+    const r = await reply(lightsIntent({}), h);
+    expect(r.say).toMatch(/didn't catch/);
+    expect(h.controls).toEqual([]);
+  });
+
+  it("says so, without changing anything, when locked or not set up", async () => {
+    const locked = hub();
+    locked.state.publicAccess = false;
+    expect((await reply(lightsIntent({ power: "on" }), locked)).say).toMatch(
+      /locked/,
+    );
+    expect(locked.controls).toEqual([]);
+
+    const bare = hub();
+    bare.state.configured = false;
+    expect((await reply(lightsIntent({ power: "on" }), bare)).say).toMatch(
+      /aren't set up/,
+    );
+    expect(bare.controls).toEqual([]);
+  });
+
+  it("reads the lights back", async () => {
+    const h = hub();
+    h.state.on = true;
+    h.state.color = "blue";
+    h.state.brightness = 60;
+    const r = await reply(lightsIntent({}, "ReadLightsIntent"), h);
+    expect(r.say).toBe("The lights are on, blue, at 60 percent brightness.");
+    expect(spokenLights({ ...h.state, on: false })).toBe("The lights are off.");
+    expect(spokenLights({ ...h.state, configured: false, on: null })).toMatch(
+      /aren't set up/,
+    );
   });
 });
 

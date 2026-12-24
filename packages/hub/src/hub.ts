@@ -7,6 +7,8 @@ import { Auth } from "./auth.js";
 import { Backups } from "./backup.js";
 import { SetupError, type Config } from "./config.js";
 import { openDb } from "./db.js";
+import type { Lights } from "./lights.js";
+import type { DatabaseSync } from "node:sqlite";
 import { History } from "./history.js";
 import { buildServer } from "./server.js";
 import { Todos } from "./todos.js";
@@ -25,6 +27,7 @@ export interface Hub {
 export async function startHub(
   config: Config,
   now: () => Date = () => new Date(),
+  lights?: (db: DatabaseSync) => Lights,
 ): Promise<Hub> {
   const db = openDb(join(config.home, "apollo.db"));
   const auth = new Auth(db, now);
@@ -39,6 +42,7 @@ export async function startHub(
     wiki,
     backups,
     now,
+    lights: lights?.(db),
     webFolder: existsSync(join(WEB, "index.html")) ? WEB : undefined,
   });
 

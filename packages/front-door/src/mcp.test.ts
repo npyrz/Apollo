@@ -400,7 +400,13 @@ describe("what the front door listens on", () => {
     const { hub } = fakeHub();
     return listeners(
       { ...config, ...change },
-      { ...hub, add: async () => {}, draft: async () => {} },
+      {
+        ...hub,
+        add: async () => {},
+        draft: async () => {},
+        lights: () => Promise.reject(new Error("not asked here")),
+        controlLights: () => Promise.reject(new Error("not asked here")),
+      },
       async () => {},
       () => {},
     );

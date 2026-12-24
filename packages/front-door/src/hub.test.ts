@@ -47,6 +47,32 @@ it("sends a draft with its project, and a suggestion with its source", async () 
   );
 });
 
+it("reads and changes the lights with no ids in the reply", async () => {
+  const seen: string[] = [];
+  const body = JSON.stringify({
+    configured: true,
+    provider: "tuya",
+    on: true,
+    color: "blue",
+    brightness: 60,
+    mode: "colour",
+    publicAccess: true,
+    problem: null,
+  });
+  const hub = await client(async (request, response) => {
+    let text = "";
+    for await (const chunk of request) text += chunk;
+    seen.push(`${request.method} ${request.url} ${text}`);
+    response.end(body);
+  });
+  expect((await hub.lights()).color).toBe("blue");
+  expect((await hub.controlLights({ color: "blue" })).brightness).toBe(60);
+  expect(seen).toEqual([
+    "GET /api/door/lights ",
+    'POST /api/door/lights/control {"color":"blue"}',
+  ]);
+});
+
 it("gives up well before Alexa does", async () => {
   const hub = await client(() => {}, 50);
   await expect(hub.today()).rejects.toThrow();
