@@ -100,7 +100,7 @@
             },
             {
               "name": "brightness",
-              "type": "AMAZON.Number"
+              "type": "AMAZON.NUMBER"
             }
           ],
           "samples": [
