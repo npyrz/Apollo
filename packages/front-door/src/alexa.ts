@@ -5,7 +5,14 @@
  * to run and the same words always do the same thing. Replies are plain text,
  * never SSML, so a to-do can't smuggle in markup.
  */
-import { findProject, MAX_SPOKEN_PROMPT_LENGTH } from "@apollo-hub/shared";
+import {
+  findProject,
+  LIGHT_COLORS,
+  MAX_SPOKEN_PROMPT_LENGTH,
+  type LightColor,
+  type LightControl,
+  type LightState,
+} from "@apollo-hub/shared";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { DoorHub } from "./hub.js";
@@ -57,7 +64,7 @@ export interface Reply {
 }
 
 const HELP =
-  "Say add, then the thing to do. Say draft a prompt, to write one for an agent. Or ask, what's on my list? What would you like?";
+  "Say add, then the thing to do. Say draft a prompt, to write one for an agent. Or ask what's on my list, or turn the lights on. What would you like?";
 const MORE = "Anything else?";
 
 export async function reply(
@@ -115,6 +122,10 @@ export async function reply(
     }
     case "ReadTodayIntent":
       return answer(spokenList(await hub.today()));
+    case "SetLightsIntent":
+      return answer(await setLights(heard, hub));
+    case "ReadLightsIntent":
+      return answer(spokenLights(await hub.lights()));
     case "AMAZON.HelpIntent":
       return { say: HELP, listenFor: HELP };
     default:
@@ -164,10 +175,95 @@ async function draftPrompt(
 }
 
 /** Said when the hub is off, slow or refuses. It may still have got through. */
-export const HUB_PROBLEM: Record<"save" | "read", string> = {
+export const HUB_PROBLEM: Record<"save" | "read" | "lights", string> = {
   save: "Apollo didn't answer, so I can't tell if that was saved. Check it before you try again.",
   read: "Apollo isn't answering. Check that it's running.",
+  lights:
+    "I couldn't reach the lights through Apollo, so nothing may have changed. Check the Lights panel in Apollo's System page.",
 };
+
+/** Words for a colour Amazon heard, in the names the hub accepts. */
+const COLOUR_SYNONYMS: Record<string, LightColor> = {
+  violet: "purple",
+  lilac: "purple",
+  aqua: "cyan",
+  teal: "cyan",
+  gold: "yellow",
+  golden: "yellow",
+  sky: "blue",
+  "sky blue": "blue",
+  navy: "blue",
+};
+
+export function lightColor(heard: string): LightColor | null {
+  const text = heard.trim().toLowerCase().replace(/\s+/g, " ");
+  if ((LIGHT_COLORS as readonly string[]).includes(text))
+    return text as LightColor;
+  return COLOUR_SYNONYMS[text] ?? null;
+}
+
+const NOT_SET_UP =
+  "The lights aren't set up in Apollo yet. See Connect lights in the Apollo guide.";
+const LOCKED =
+  "The lights are locked in Apollo, so I can't change them. Unlock them on the Lights panel in Apollo's System page.";
+
+/** One lights change, from whatever slots Amazon filled in the one breath. */
+async function setLights(
+  heard: (slot: string) => string | undefined,
+  hub: DoorHub,
+): Promise<string> {
+  const control: LightControl = {};
+  const power = heard("power")?.trim().toLowerCase();
+  if (power === "on" || power === "off") control.power = power === "on";
+  const colourHeard = heard("color");
+  if (colourHeard) {
+    const color = lightColor(colourHeard);
+    if (!color)
+      return `I don't know a colour called ${shorten(colourHeard.trim())}. Try red, blue, purple, green, pink or white.`;
+    control.color = color;
+  }
+  const brightnessHeard = heard("brightness");
+  if (brightnessHeard) {
+    const n = Number.parseFloat(brightnessHeard.replace(/[^\d.]/g, ""));
+    if (Number.isFinite(n))
+      control.brightness = Math.min(100, Math.max(1, Math.round(n)));
+  }
+  if (
+    control.power === undefined &&
+    control.color === undefined &&
+    control.brightness === undefined
+  )
+    return "I didn't catch what to do with the lights. Say turn the lights on, make them blue, or dim them to fifty.";
+  const current = await hub.lights();
+  if (!current.configured) return NOT_SET_UP;
+  if (!current.publicAccess) return LOCKED;
+  await hub.controlLights(control);
+  return `Lights ${describe(control)}.`;
+}
+
+/** "on, blue, at 50 percent brightness", from what was asked for. */
+function describe(control: LightControl): string {
+  const parts: string[] = [];
+  if (control.power !== undefined) parts.push(control.power ? "on" : "off");
+  if (control.color) parts.push(control.color);
+  if (control.brightness !== undefined)
+    parts.push(`at ${control.brightness} percent brightness`);
+  return parts.join(", ");
+}
+
+/** What the lights are doing, not set up, or unreachable. */
+export function spokenLights(state: LightState): string {
+  if (!state.configured) return NOT_SET_UP;
+  if (state.problem)
+    return "I couldn't reach the lights. Check the Lights panel in Apollo's System page.";
+  if (state.on === null) return "I can't tell whether the lights are on.";
+  if (!state.on) return "The lights are off.";
+  const parts: string[] = ["on"];
+  if (state.color) parts.push(state.color);
+  if (state.brightness !== null)
+    parts.push(`at ${state.brightness} percent brightness`);
+  return `The lights are ${parts.join(", ")}.`;
+}
 
 /** Amazon sometimes hears "milk to my list" as the whole thing to do. */
 export function cleanItem(heard: string): string {

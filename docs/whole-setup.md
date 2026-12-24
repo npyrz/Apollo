@@ -9,11 +9,13 @@ Apollo works on one computer. This page shows it spread over a house: an old lap
 | A laptop you carry | Agents work here too, when it's awake | T3 Code and the companion |
 | Phone | See what needs you, answer, press Start | Only a browser |
 | Roku TV | Shows today's to-dos, your agents, and what Duet and Dot sent | [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) |
-| Echo | Hears to-dos and drafts prompts | Nothing of yours. The skill runs on the spare laptop |
+| Echo | Hears to-dos and drafts prompts, and changes the lights | Nothing of yours. The skill runs on the spare laptop |
 
 [Claude Duet and OpenAI's Dot](../README.md#connect-claude-duet-and-dot) can read today's list and suggest things too. They run in the cloud, so they need nothing from you but the front door.
 
 Everything talks to the hub, and your computers connect out to it. The only part on the public internet is the front door, and only if you use Alexa or Duet. Dot comes in through a tunnel that OpenAI runs.
+
+Lights need no new door. The hub talks to Tuya's cloud, or a program you name, when asked: see [the lights guide](lights.md).
 
 ## When something is off
 

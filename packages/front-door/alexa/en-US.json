@@ -88,6 +88,59 @@
           ]
         },
         {
+          "name": "SetLightsIntent",
+          "slots": [
+            {
+              "name": "power",
+              "type": "LIGHT_POWER"
+            },
+            {
+              "name": "color",
+              "type": "LIGHT_COLOUR"
+            },
+            {
+              "name": "brightness",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "turn the lights {power}",
+            "turn {power} the lights",
+            "switch the lights {power}",
+            "switch {power} the lights",
+            "turn the light {power}",
+            "set the lights to {color}",
+            "make the lights {color}",
+            "change the lights to {color}",
+            "turn the lights {color}",
+            "set the light to {color}",
+            "set the lights brightness to {brightness}",
+            "set the lights to {brightness} percent",
+            "dim the lights to {brightness}",
+            "brighten the lights to {brightness}",
+            "make the lights {color} at {brightness} percent",
+            "set the lights to {color} at {brightness} percent brightness",
+            "turn {power} the lights and make them {color}",
+            "turn {power} the lights at {brightness} percent"
+          ]
+        },
+        {
+          "name": "ReadLightsIntent",
+          "slots": [],
+          "samples": [
+            "are the lights on",
+            "are the lights off",
+            "is the light on",
+            "are the lights on or off",
+            "what color are the lights",
+            "what colour are the lights",
+            "what color is the light",
+            "how bright are the lights",
+            "how bright is the light",
+            "what are the lights doing"
+          ]
+        },
+        {
           "name": "AMAZON.HelpIntent",
           "samples": []
         },
@@ -113,6 +166,80 @@
         }
       ],
       "types": [
+        {
+          "name": "LIGHT_POWER",
+          "values": [
+            {
+              "name": {
+                "value": "on"
+              }
+            },
+            {
+              "name": {
+                "value": "off"
+              }
+            }
+          ]
+        },
+        {
+          "name": "LIGHT_COLOUR",
+          "values": [
+            {
+              "name": {
+                "value": "red"
+              }
+            },
+            {
+              "name": {
+                "value": "orange"
+              }
+            },
+            {
+              "name": {
+                "value": "yellow",
+                "synonyms": ["gold", "golden"]
+              }
+            },
+            {
+              "name": {
+                "value": "green"
+              }
+            },
+            {
+              "name": {
+                "value": "cyan",
+                "synonyms": ["aqua", "teal"]
+              }
+            },
+            {
+              "name": {
+                "value": "blue",
+                "synonyms": ["sky blue", "navy"]
+              }
+            },
+            {
+              "name": {
+                "value": "purple",
+                "synonyms": ["violet", "lilac"]
+              }
+            },
+            {
+              "name": {
+                "value": "magenta"
+              }
+            },
+            {
+              "name": {
+                "value": "pink"
+              }
+            },
+            {
+              "name": {
+                "value": "white"
+              }
+            }
+          ]
+        },
         {
           "name": "PROJECT",
           "values": [

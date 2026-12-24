@@ -9,9 +9,11 @@ import {
   MIN_PASSWORD_LENGTH,
   readCommand,
   SLUG,
+  LIGHT_COLORS,
   type DoorProjects,
   type DoorTodos,
   type HubState,
+  type LightControl,
   type SessionInfo,
   type SystemInfo,
   type TvLayout,
@@ -38,6 +40,7 @@ import type { Config } from "./config.js";
 import { DashboardSources } from "./dashboard.js";
 import { Door } from "./door.js";
 import { History } from "./history.js";
+import { LightsProblem, lightsFromConfig, type Lights } from "./lights.js";
 import { Live } from "./live.js";
 import { MapError, RouteMap } from "./map.js";
 import { Suggestions } from "./suggestions.js";
@@ -63,6 +66,8 @@ export interface ServerParts {
   /** The built web app. Left out in tests and while developing it. */
   webFolder?: string | undefined;
   now?: () => Date;
+  /** The lights, when a test brings its own. Built from config otherwise. */
+  lights?: Lights | undefined;
 }
 
 const COOKIE = "apollo_session";
@@ -80,6 +85,12 @@ const password = z.string().max(200);
 const prompt = z.string().trim().min(1).max(MAX_PROMPT_LENGTH);
 const short = z.string().max(300);
 const ok = { ok: true };
+
+const lightControl = z.strictObject({
+  power: z.boolean().optional(),
+  color: z.enum(LIGHT_COLORS).optional(),
+  brightness: z.number().int().min(1).max(100).optional(),
+});
 
 const report = z.strictObject({
   problem: z.string().max(500).nullable(),
@@ -122,6 +133,7 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   const live = new Live();
   const agents = new Agents(db, now, history, () => live.changed());
   const door = new Door(db);
+  const lights = parts.lights ?? lightsFromConfig(config, db);
   const vms = new Vms(db);
   const map = new RouteMap(config.wikiFolder);
   const dashboard = new DashboardSources(config.dashboard);
@@ -192,6 +204,8 @@ export function buildServer(parts: ServerParts): FastifyInstance {
           .send({ error: error.issues[0]?.message ?? "That isn't valid." });
       if (error instanceof MapError)
         return reply.code(409).send({ error: error.message });
+      if (error instanceof LightsProblem)
+        return reply.code(error.status).send({ error: error.message });
       const code = error.statusCode ?? 500;
       if (code >= 500) console.error(error);
       return reply.code(code).send({
@@ -469,6 +483,31 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     return ok;
   });
 
+  // Lights. Signed in here; the front door gets its smaller set below.
+  // The lock stops Alexa (and a Discord bot sharing the state file), never
+  // the signed-in owner, who can always change it and unlock it again.
+
+  app.get("/api/lights", () => lights.state());
+
+  app.post("/api/lights/control", async (request) => {
+    const control = lightControl.parse(request.body) as LightControl;
+    const state = await lights.control(control);
+    history.add(deviceName(request), spokenControl(control));
+    return state;
+  });
+
+  app.post("/api/lights/access", async (request) => {
+    const { publicAccess } = z
+      .strictObject({ publicAccess: z.boolean() })
+      .parse(request.body);
+    lights.setPublicAccess(publicAccess);
+    history.add(
+      deviceName(request),
+      publicAccess ? "Unlocked the lights" : "Locked the lights",
+    );
+    return lights.state();
+  });
+
   app.post("/api/companion/report", { bodyLimit: 1024 * 1024 }, (request) => {
     agents.report(request.computerId ?? "", report.parse(request.body));
     return ok;
@@ -545,6 +584,15 @@ export function buildServer(parts: ServerParts): FastifyInstance {
     return ok;
   });
 
+  // Lights by voice. The door's key opens these and nothing else about
+  // lights: no settings, no lock change, and not while locked.
+  app.get("/api/door/lights", () => lights.state());
+
+  app.post("/api/door/lights/control", async (request) => {
+    const control = lightControl.parse(request.body) as LightControl;
+    return lights.control(control, true);
+  });
+
   // Wiki
 
   app.get("/api/wiki", () => wiki.info());
@@ -598,6 +646,16 @@ export function buildServer(parts: ServerParts): FastifyInstance {
   });
 
   return app;
+}
+
+/** "Set the lights to blue at 50%." Enough for the history list. */
+function spokenControl(control: LightControl): string {
+  const parts: string[] = [];
+  if (control.power !== undefined) parts.push(control.power ? "on" : "off");
+  if (control.color) parts.push(control.color);
+  if (control.brightness !== undefined)
+    parts.push(`${control.brightness}% brightness`);
+  return `Set the lights: ${parts.join(", ")}`;
 }
 
 function isOurs(host: string, addresses: readonly string[]): boolean {

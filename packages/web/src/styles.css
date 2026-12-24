@@ -828,6 +828,85 @@ a.btn {
   }
 }
 /* Windows contrast themes drop backgrounds, and with them every state here. */
+.tv-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.tv-switch {
+  flex: none;
+  appearance: none;
+  display: grid;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--quiet);
+  border-radius: 99px;
+  background: var(--field);
+  cursor: pointer;
+}
+
+.tv-switch::before {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--text);
+  content: "";
+}
+
+.tv-switch:checked {
+  border-color: var(--ok);
+  background: var(--ok);
+}
+
+.tv-switch:checked::before {
+  justify-self: end;
+  background: #182422;
+}
+
+.tv-switch:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+/* Lights: colour swatches and a brightness slider. Colour here is the
+   light's own colour, the one place it doesn't mean a state. */
+.lights-colours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0 4px;
+}
+
+.lights-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+}
+
+.lights-swatch-on {
+  border-color: var(--text);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.lights-swatch:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.lights-brightness input[type="range"] {
+  flex: 1;
+  min-width: 90px;
+  accent-color: var(--need);
+}
+
 .arrange {
   width: min(880px, calc(100vw - 16px));
   max-width: none;

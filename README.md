@@ -27,6 +27,7 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Map: choose which agent gets which kind of work | Works |
 | TV dashboard on a Roku | Today and Agents verified on a Roku. Arranging the widgets, and the two for Claude Duet and Dot, are built and [tried only in a Roku simulator so far](docs/PLAN.md#where-things-stand) |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
+| Lights: a Tuya strip from the System page and by voice | Works against a real strip: status, colour and brightness changed through Apollo and read back. [Setup is docs/lights.md](docs/lights.md) |
 | Claude Duet and OpenAI's Dot: read today's list, suggest to-dos, draft prompts for agents | Works, [suggesting and drafting tried only on made-up data](docs/PLAN.md#where-things-stand) |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
@@ -125,11 +126,12 @@ This is optional, and free. It uses an Alexa skill of your own that only your Am
 - "Alexa, ask Apollo Desk what's on my list."
 - "Alexa, ask Apollo Desk to draft a prompt for Recipes." It asks what the prompt should say.
 - "Alexa, ask Apollo Desk to have an agent fix the menu."
+- "Alexa, ask Apollo Desk to turn the lights on" (with [lights connected](#connect-lights)).
 - "Alexa, open Apollo Desk", then keep talking.
 
 A prompt waits under "Needs you", where you can fix anything Alexa misheard. Nothing runs until you press **Start**.
 
-Alexa lives in Amazon's cloud, so something has to be reachable from the internet. That's the front door, a separate program. For Alexa it answers only Amazon's signed requests from your account. Its key for the hub can read and add to-dos, list your projects, and save a suggestion or a draft. The hub itself stays private.
+Alexa lives in Amazon's cloud, so something has to be reachable from the internet. That's the front door, a separate program. For Alexa it answers only Amazon's signed requests from your account. Its key for the hub can read and add to-dos, list your projects, save a suggestion or a draft, and change the lights. The hub itself stays private.
 
 1. On the hub's computer, run `npm run door-key`. It makes `~/.apollo/front-door.toml`.
 2. In the [Alexa developer console](https://developer.amazon.com/alexa/console/ask), create a skill: custom model, your own hosting. Use the same Amazon account as your Echo. Under **JSON Editor**, paste [`en-US.json`](packages/front-door/alexa/en-US.json), then build it. Drafts need [T3 Code connected](#connect-t3-code) first. If Alexa mishears a project's name, add it to the `PROJECT` slot type.
@@ -152,6 +154,17 @@ node front-door.mjs front-door.toml front-door.log
 ```
 
 To shut the door at once, run `npm run door-key -- off`. If you turn the skill off and on in the Alexa app, Amazon gives you a new ID, so repeat step 6.
+
+## Connect lights
+
+Apollo can switch a light strip on and off, change its colour and dim it, from **System → Lights** and by voice through Apollo Desk. The default way to talk to a strip is Tuya (Smart Life), using the settings [discord-lights](https://github.com/npyrz/discord-lights) already uses — if you run that bot, Apollo can read its `.env` directly:
+
+```toml
+[lights]
+env_file = "/home/you/discord-lights/.env"
+```
+
+Add that to `~/.apollo/config.toml` and restart the hub. A strip that isn't Tuya, or code of your own, plugs in the same way: the [lights guide](docs/lights.md) covers the default setup, a program of your own as a provider, and writing a provider in Apollo itself. The lock on the Lights panel stops Alexa and a Discord bot sharing the same state file; you signed in are never locked out. Questions are in the [FAQ](docs/FAQ.md#lights).
 
 ## Connect Claude Duet and Dot
 

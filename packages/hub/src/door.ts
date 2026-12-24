@@ -2,9 +2,10 @@
  * The front door's key.
  *
  * The front door is the one part of Apollo on the public internet, so its key
- * opens little: read and add to-dos, list projects, and leave suggestions and
- * drafts that wait for you. There's no key until you make one, so those routes
- * are shut on a hub that doesn't use it.
+ * opens little: read and add to-dos, list projects, leave suggestions and
+ * drafts that wait for you, and change the lights unless they're locked.
+ * There's no key until you make one, so those routes are shut on a hub that
+ * doesn't use it.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";

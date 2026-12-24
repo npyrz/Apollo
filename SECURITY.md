@@ -41,13 +41,19 @@ It's early and hasn't had a security audit. These are the limits it's built arou
 - It's optional, and nothing of Apollo is on the public internet without it. It has no key until you make one.
 - It has two public paths. `/alexa` answers only if Amazon signed the request in the last few minutes, for your skill and your Amazon account. `/mcp` answers only to the key you gave Claude, and to nobody until you make one.
 - OpenAI's Dot has no public path. It comes through OpenAI's tunnel, which calls out from your computer to a listener that asks for no key. That listener is off until you set `tunnel_port`. It can't be reached from another computer, and refuses web pages and any public name. Any program running on that computer could use it.
-- Its key for the hub can read the words of today's unfinished to-dos, add one, list the names of your projects, and save a suggestion or a draft. It can't change or delete a to-do, accept a suggestion, see your agents, or see, start or discard a draft. `npm run door-key -- off` cancels it at once, for all three.
-- Anyone who can talk to your Echo can add a to-do, hear the list and save a draft. Duet and Dot can do the same, except that a to-do from them is only a suggestion until you accept it.
+- Its key for the hub can read the words of today's unfinished to-dos, add one, list the names of your projects, save a suggestion or a draft, and change the lights (unless locked). It can't change or delete a to-do, accept a suggestion, see your agents, see, start or discard a draft, change the lights lock, or read any lights settings. `npm run door-key -- off` cancels it at once, for all three.
+- Anyone who can talk to your Echo can add a to-do, hear the list, save a draft and change the lights. Duet and Dot can hear the list and save a draft too, but a to-do from them is only a suggestion until you accept it, and they have no way to ask for the lights.
 - A draft does nothing until you press Start, so read it before you do. Duet and Dot also read things like web pages, and words in those can change what they write.
 - What you say, and what an assistant reads or sends, is kept out of its log. Amazon, Anthropic and OpenAI each keep their own history, which you manage in your account there.
 - Claude's key is in `front-door.toml` and in your Claude account. `npm run door-key -- mcp-key` replaces it and `-- mcp-key-off` removes it, once you restart the front door.
 - It runs on the hub's computer, so run it, the link and the tunnel under accounts that can't open your files. If one were broken into, it could still connect to other programs listening on that computer.
 - The tunnel is OpenAI's own program, and needs an OpenAI key. Give that key access to tunnels and nothing else, so a thief couldn't spend your money with it.
+
+**Lights**
+
+- Lights settings (a Tuya Access ID and Secret and Device ID, or a `.env` path) live in your environment, that `.env`, or `config.toml` in `~/.apollo`. They are never stored in Apollo's database, never sent to a browser or to Alexa, and never written to a log. The state Apollo sends out is words only: on or off, a colour name, a brightness.
+- The lock stops Alexa and any Discord bot sharing the state file. It never locks out a signed-in browser, which is how you unlock it again.
+- A `command` provider is a program you chose, run without a shell and given nothing but fixed arguments from `config.toml` plus a JSON request on stdin. What it prints on stderr can reach the screen, so a program of your own shouldn't print secrets.
 
 **Your agents**
 
