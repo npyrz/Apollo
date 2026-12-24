@@ -1,10 +1,15 @@
 import { timingSafeEqual } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import type { CloudAssistant, TvWidget } from "@apollo-hub/shared";
 import Fastify from "fastify";
 import { OFFLINE_AFTER_MS } from "./agents.js";
 import { hashToken } from "./auth.js";
+import { Suggestions } from "./suggestions.js";
 import { Todos } from "./todos.js";
-import { tvCardsEnabled, tvLayout } from "./tv-settings.js";
+import { tvLayout } from "./tv-settings.js";
+
+/** More than the tallest box has room for. The TV asks every 20 seconds. */
+const MAX_SENT = 8;
 
 /** The LAN listener has one route and no ability to write to Apollo's database. */
 export function buildTvServer(
@@ -18,6 +23,40 @@ export function buildTvServer(
   const app = Fastify();
   const expected = Buffer.from(hashToken(`Bearer ${key}`), "hex");
   const todos = new Todos(db, now);
+  const suggestions = new Suggestions(db, now, todos);
+
+  /** What waits for you from one assistant, then its to-dos on today's list. */
+  const sentBy = (who: CloudAssistant) => {
+    const drafts = db
+      .prepare("SELECT project FROM drafts WHERE source = ? ORDER BY seq")
+      .all(who);
+    const waiting = [
+      ...suggestions
+        .list()
+        .filter((s) => s.from === who)
+        .map((s) => ({ text: s.text, note: "Waiting for you", waiting: true })),
+      // Only which project it's for. The prompt itself stays off the TV.
+      ...drafts.map((d) => ({
+        text: `A prompt for ${String(d["project"])}`,
+        note: "Waiting for Start",
+        waiting: true,
+      })),
+    ];
+    const onList = todos
+      .list()
+      .filter((todo) => todo.from === who && todo.list === "today")
+      .sort((a, b) => Number(a.doneAt !== null) - Number(b.doneAt !== null))
+      .map((todo) => ({
+        text: todo.text,
+        note: todo.doneAt === null ? "On today's list" : "Done",
+        waiting: false,
+      }));
+    return {
+      waiting: waiting.length,
+      items: [...waiting, ...onList].slice(0, MAX_SENT),
+    };
+  };
+
   app.addHook("onClose", () => db.close());
   app.get("/dashboard", (request, reply) => {
     reply.header("cache-control", "no-store");
@@ -29,8 +68,15 @@ export function buildTvServer(
 
     try {
       const layout = tvLayout(db);
-      // With nothing but the arrangement, the Roku shows news in place of the two cards.
-      if (!tvCardsEnabled(db)) return { layout };
+      const shows = (widget: TvWidget) => layout.includes(widget);
+      // What you took off the TV isn't sent, as this crosses the home network in
+      // the clear.
+      const assistants = {
+        ...(shows("duet") && { duet: sentBy("Claude Duet") }),
+        ...(shows("dot") && { dot: sentBy("Dot") }),
+      };
+      // The Roku wants both of these or neither.
+      if (!shows("today") && !shows("agents")) return { layout, ...assistants };
       const current = todos.list().filter((todo) => todo.list === "today");
       const open = current.filter((todo) => todo.doneAt === null);
       const cutoff = new Date(now().getTime() - OFFLINE_AFTER_MS).toISOString();
@@ -48,9 +94,13 @@ export function buildTvServer(
         todos: {
           open: open.length,
           done: current.length - open.length,
-          items: open.slice(0, 5).map((todo) => todo.text),
+          // With only the agents on the TV, the words have no business leaving.
+          items: shows("today")
+            ? open.slice(0, 5).map((todo) => todo.text)
+            : [],
         },
         agents,
+        ...assistants,
         layout,
       };
     } catch {

@@ -6,10 +6,10 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/today.png">
-  <img src="docs/images/demo.webp" alt="A demo. A prompt drafted through Alexa waits on the Today page. Pressing Start begins an agent, which asks a question, gets a typed answer and finishes.">
+  <img src="docs/images/demo.webp" alt="A demo. A to-do suggested by Claude Duet waits on the Today page, and shows on the TV. Then a prompt drafted through Alexa waits too. Pressing Start begins an agent, which asks a question, gets a typed answer and finishes.">
 </picture>
 
-<sub>Made with sample data. Alexa's part is described in the captions.</sub>
+<sub>Made with sample data. What you'd say to Claude Duet and Alexa is in the captions, and the TV is a Roku simulator. Skyline: [the Dronalist](https://commons.wikimedia.org/wiki/File:Aerial_views_at_sunrise_of_Chicago,_Illinois,_USA.webm), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), darkened.</sub>
 
 > **Early days.** Apollo is being built in stages. The table below says what works today.
 
@@ -25,17 +25,17 @@ Apollo is a small web app you host on a computer that stays on, such as an old l
 | Dashboard: to-dos, agents, weather and news on one page | Works. The news needs a [CleanYourRoku](https://github.com/npyrz/CleanYourRoku) relay |
 | VMs: see whether your [vm-it](https://github.com/npyrz/vm-it) machines are up, and open them | Works |
 | Map: choose which agent gets which kind of work | Works |
-| TV dashboard on a Roku | Today and Agents cards verified on a Roku. Arranging the widgets is built, and tried only in a Roku simulator so far |
+| TV dashboard on a Roku | Today and Agents verified on a Roku. Arranging the widgets, and the two for Claude Duet and Dot, are built and [tried only in a Roku simulator so far](docs/PLAN.md#where-things-stand) |
 | Alexa: hear today's list, add to-dos, draft prompts for agents | Works, [not all of it tried on a real Echo](docs/PLAN.md#where-things-stand) |
 | Lights: a Tuya strip from the System page and by voice | Works against a real strip: status, colour and brightness changed through Apollo and read back. [Setup is docs/lights.md](docs/lights.md) |
-| Cloud assistants such as Dot and Duet, through the same small public door | Planned |
+| Claude Duet and OpenAI's Dot: read today's list, suggest to-dos, draft prompts for agents | Works, [suggesting and drafting tried only on made-up data](docs/PLAN.md#where-things-stand) |
 
 The full order, and what counts as done for each stage, is in [docs/PLAN.md](docs/PLAN.md).
 
 ![The Dashboard page: weather, today's to-dos, agent counts, markets, AI usage, scores and news.](docs/images/dashboard.png)
 
 <p>
-<img src="docs/images/phone-today.png" alt="The Today page on a phone, with a draft waiting for Start" width="260">
+<img src="docs/images/phone-today.png" alt="The Today page on a phone, with a prompt from Dot and a suggestion from Claude Duet waiting" width="260">
 <img src="docs/images/phone-agents.png" alt="The Agents page on a phone" width="260">
 </p>
 
@@ -49,7 +49,7 @@ One computer is enough. This is the setup it's designed around:
 | Your main computer | Runs your agents in T3 Code |
 | A laptop you carry | Runs agents too. A new one starts on whichever computer is on and has the project |
 | Phone | See what needs you, answer, press Start |
-| Roku TV | Shows today's to-dos and your agents |
+| Roku TV | Shows today's to-dos, your agents, and what Claude Duet and Dot sent you |
 | Echo | Adds to-dos and drafts prompts by voice |
 
 [A whole setup](docs/whole-setup.md) explains how the parts fit, what keeps working when one is off, and how to start them with the computer.
@@ -131,7 +131,7 @@ This is optional, and free. It uses an Alexa skill of your own that only your Am
 
 A prompt waits under "Needs you", where you can fix anything Alexa misheard. Nothing runs until you press **Start**.
 
-Alexa lives in Amazon's cloud, so something has to be reachable from the internet. That's the front door, a separate program that answers only Amazon's signed requests from your account. Its key for the hub can read and add to-dos, list your projects, save a draft and change the lights. The hub itself stays private.
+Alexa lives in Amazon's cloud, so something has to be reachable from the internet. That's the front door, a separate program. For Alexa it answers only Amazon's signed requests from your account. Its key for the hub can read and add to-dos, list your projects, save a suggestion or a draft, and change the lights. The hub itself stays private.
 
 1. On the hub's computer, run `npm run door-key`. It makes `~/.apollo/front-door.toml`.
 2. In the [Alexa developer console](https://developer.amazon.com/alexa/console/ask), create a skill: custom model, your own hosting. Use the same Amazon account as your Echo. Under **JSON Editor**, paste [`en-US.json`](packages/front-door/alexa/en-US.json), then build it. Drafts need [T3 Code connected](#connect-t3-code) first. If Alexa mishears a project's name, add it to the `PROJECT` slot type.
@@ -165,6 +165,51 @@ env_file = "/home/you/discord-lights/.env"
 ```
 
 Add that to `~/.apollo/config.toml` and restart the hub. A strip that isn't Tuya, or code of your own, plugs in the same way: the [lights guide](docs/lights.md) covers the default setup, a program of your own as a provider, and writing a provider in Apollo itself. The lock on the Lights panel stops Alexa and a Discord bot sharing the same state file; you signed in are never locked out. Questions are in the [FAQ](docs/FAQ.md#lights).
+
+## Connect Claude Duet and Dot
+
+This is optional. Claude Duet and OpenAI's Dot are assistants that run in someone else's cloud. Through the same front door, they can read today's to-dos, suggest new ones, list your projects and draft prompts for your agents.
+
+Nothing they send takes effect by itself. A suggestion waits under "Needs you" until you press **Add to today**, and a draft until you press **Start**. Read a draft first. These assistants also read things like web pages, and words in those can change what they write.
+
+A to-do you accept says who suggested it. If you have a Roku, [each can have a widget on the TV](#show-apollo-on-a-roku) with what it sent you.
+
+Both work with the plans they were tried on, Claude Pro and ChatGPT Plus. OpenAI's help pages list this for its business plans only, so Dot may stop working on a personal plan.
+
+You need a `front-door.toml`. If you don't have one, run `npm run door-key` on the hub's computer. If you don't use Alexa, delete its `[alexa]` section.
+
+### Claude Duet
+
+Duet comes in at a public address, and has to send a key.
+
+1. Run `npm run door-key -- mcp-key`. It puts a key in `front-door.toml`, as `mcp_key`. If you keep that file somewhere else, add its path to the end.
+2. Build and run the link, as in step 4 of [Connect Alexa](#connect-alexa). Build it again if yours is older, because it used to know only `/alexa`. If your link's device isn't called `apollo-link`, start it with `-hostname` and that name. Otherwise its address changes, and Alexa can't find it.
+3. Put the link's name in `front-door.toml`, such as `mcp_host = "apollo-link.example.ts.net"`. Then restart the front door.
+4. On Claude's [Connectors page](https://claude.ai/customize/connectors/yours), press **Add**, then **Add custom connector**. Enter that name as `https://apollo-link.example.ts.net/mcp`. Claude sees that it needs a key and asks for one. Paste `mcp_key`, and call the connector Apollo.
+5. Ask Duet "What's on my Apollo list today?"
+
+To shut out only Duet, run `npm run door-key -- mcp-key-off` and restart the front door.
+
+### Dot
+
+ChatGPT has no way to send a key, so Dot doesn't get a public address. OpenAI's [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) calls out from your computer instead.
+
+1. In `front-door.toml`, take the `#` off `tunnel_port = 7412`, or add that line above `[alexa]`. Restart the front door.
+2. On the [OpenAI Platform](https://platform.openai.com/settings/organization/tunnels), under **Settings** and **Tunnels**, create a tunnel and connect it to your ChatGPT workspace.
+3. Under **API keys**, make a **Restricted** key. Give it **Read** and **Use** for **Tunnels**, and nothing else. Save it in a file called `openai.key`.
+4. Download [`tunnel-client` 0.0.23](https://github.com/openai/tunnel-client/releases/tag/v0.0.23), and run it next to that file with your tunnel's ID:
+
+   ```bash
+   tunnel-client run --control-plane.tunnel-id tunnel_REPLACE --control-plane.api-key file:openai.key --mcp.server-url http://127.0.0.1:7412/mcp --mcp.oauth-discovery disabled --health.listen-addr 127.0.0.1:0
+   ```
+
+   Keep `--mcp.oauth-discovery disabled`. Without it, a tunnel that starts before the front door never connects.
+5. In ChatGPT, open **Plugins**, press **Add**, then **Add custom MCP server**. Call it Apollo, choose **Tunnel** and your tunnel, and **No authentication**. That's safe here, because the tunnel can only be used from your own OpenAI account. Press **Create as a plugin**, then **Connect**.
+6. Ask Dot "What's on my Apollo list today?"
+
+Run the tunnel under an account that can't open your files, like the front door. [A whole setup](docs/whole-setup.md#the-tunnel-for-dot-on-windows) shows how to start it with the computer.
+
+`npm run door-key -- off` shuts out Duet, Dot and Alexa at once.
 
 ## Choose who does what
 
@@ -216,9 +261,14 @@ The weather icons are from CleanYourRoku. [CleanYourRoku license](packages/web/p
 
 ### Show Apollo on a Roku
 
+![The TV dashboard: weather, AI usage, today's to-dos, a card each for Claude Duet and Dot, stocks and agents, over a skyline](docs/images/tv.jpg)
+
+<sub>Sample data, in a Roku simulator. Skyline: [the Dronalist](https://commons.wikimedia.org/wiki/File:Aerial_views_at_sunrise_of_Chicago,_Illinois,_USA.webm), [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), darkened.</sub>
+
 Use the Apollo-compatible build of [CleanYourRoku](https://github.com/npyrz/CleanYourRoku).
-Its dashboard shows open to-dos for Today and counts of working and waiting agents.
-The news cards return whenever the feed is unavailable.
+Its dashboard shows open to-dos for Today, counts of working and waiting agents,
+and what Claude Duet and Dot sent you. News takes the place of the to-dos and
+agents whenever the feed is unavailable.
 
 On the computer that runs the hub, generate a dedicated TV key:
 
@@ -237,21 +287,25 @@ key = "REPLACE_WITH_GENERATED_KEY"
 ```
 
 Allow inbound TCP on that port from the Roku's address in the host firewall.
-Run `npm run tv` alongside the hub. In CleanYourRoku's private `.env`, set
+Run `npm run tv` alongside the hub, or
+[start it with the computer](docs/whole-setup.md#the-tv-feed). In CleanYourRoku's private `.env`, set
 `DASHBOARD_FEED_URL` to the full feed address
 (`http://<hub-lan-address>:8770/dashboard`) and `DASHBOARD_FEED_KEY` to the TV key
 without the word Bearer. Build and install the zip following the
 [CleanYourRoku dashboard feed guide](https://github.com/npyrz/CleanYourRoku/blob/main/docs/dashboard-feed.md).
 Keep the zip private because it contains the TV key.
 
-In Apollo, open **System** and turn off **Show to-dos and agents on TV** to bring
-back Roku's news cards. Turn it back on to restore Apollo's cards. The Roku
-will update after it polls again.
+In Apollo, open **System** and press **Arrange**. It shows the TV in small. Drag
+the widgets around, or tap one and then tap where it goes, take some off, add
+others, and press **Save**. The dashboard on the TV changes within half a minute.
 
-**Arrange** in the same place opens the TV in small. Drag the widgets around, or
-tap one and then tap where it goes, take some off, add others, and press **Save**.
-The dashboard on the TV changes within half a minute. This needs CleanYourRoku
-1.1.23 or newer on the TV. Older versions keep their usual arrangement.
+- **Claude Duet** and **Dot** show what each one sent you: first what waits for
+  you, then its to-dos on today's list. A drafted prompt shows only its project.
+- **To keep your to-dos off the TV**, take the widgets that show them off. Apollo
+  then stops sending them to the TV.
+
+This needs CleanYourRoku 1.1.23 or newer on the TV, and 1.1.24 for Claude Duet and
+Dot. A version that doesn't know a widget shows its usual arrangement.
 
 ![The Arrange popup: the TV's seven boxes with a widget in each, and the ones left out below](docs/images/tv-arrange.png)
 
@@ -268,7 +322,8 @@ This repo holds the app. Everything of yours is in `~/.apollo`, outside the repo
 | `apollo.db` | To-dos, devices, jobs, history, and a copy of your agents' status |
 | `backups/` | Daily copies of `apollo.db` |
 | `wiki/` | Your notes, and the Map |
-| `front-door.toml` | If you use Alexa: its key, your skill's ID and your account's code |
+| `tv.toml` | If you use a Roku: the TV's key, and the two addresses |
+| `front-door.toml` | If you use Alexa, Duet or Dot: the front door's key, Claude's key, your skill's ID and your account's code |
 | `companion.toml` | On a computer with agents: its key and projects |
 | `companion-jobs/` | On a computer with agents: which jobs have run, so none runs twice |
 | `header.jpg` | Optional. A picture for the top of the Today page |
@@ -280,14 +335,14 @@ Forgot your password? Stop the hub, run `npm run reset-password`, and start it a
 ## How it fits together
 
 ```text
-   Browser        Phone                        Cloud assistants    Alexa
-      \             /                                 \             /
-       \  your private network                         \  public   /
-        \         /                                     \         /
-  +------v-------v-----------------------------+    +----v-------v----+
-  |  Hub (the computer that's always on)       |<---|  Front door     |
-  |  to-dos, needs-you queue, jobs, history    |    |  2 paths only   |
-  +------+----------------------+--------------+    +-----------------+
+   Browser        Phone                           Claude Duet    Alexa    Dot
+      \             /                                 \           /       |
+       \  your private network                         \ public  /   OpenAI's
+        \         /                                     \       /     tunnel
+  +------v-------v-----------------------------+    +----v-----v----------v---+
+  |  Hub (the computer that's always on)       |<---|  Front door             |
+  |  to-dos, needs-you queue, jobs, history    |    |  2 public paths only    |
+  +------+----------------------+--------------+    +-------------------------+
          |                      ^
          v                      |  your computers connect out to the hub
      TV dashboard        +------+-------------------+

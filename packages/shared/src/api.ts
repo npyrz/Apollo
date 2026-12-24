@@ -24,6 +24,7 @@ export interface HubState {
   /** Waiting first, then working, then the rest, newest first in each. */
   threads: Thread[];
   drafts: Draft[];
+  suggestions: Suggestion[];
   /** Work that hasn't happened yet, or that failed. Finished jobs are history. */
   jobs: Job[];
   map: WorkMap;
@@ -78,6 +79,19 @@ export interface Draft {
   project: string;
   text: string;
   from: string;
+  createdAt: string;
+}
+
+/** The assistants that may suggest things. The front door says which one asked. */
+export const CLOUD_ASSISTANTS = ["Claude Duet", "Dot"] as const;
+
+export type CloudAssistant = (typeof CLOUD_ASSISTANTS)[number];
+
+/** A to-do an outside assistant thought of, waiting for someone to accept it. */
+export interface Suggestion {
+  id: string;
+  text: string;
+  from: CloudAssistant;
   createdAt: string;
 }
 
@@ -255,7 +269,6 @@ export interface SystemInfo {
   startedAt: string;
   dataFolder: string;
   lastBackupAt: string | null;
-  tvCardsEnabled: boolean;
   tvLayout: TvLayout;
   devices: Device[];
   history: HistoryEntry[];

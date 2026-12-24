@@ -26,7 +26,7 @@ it("sends its key and reads the list", async () => {
   expect(key).toBe("Bearer apollo_example");
 });
 
-it("sends a draft with its project", async () => {
+it("sends a draft with its project, and a suggestion with its source", async () => {
   let got = "";
   const hub = await client(async (request, response) => {
     got = `${request.method} ${request.url} `;
@@ -36,6 +36,14 @@ it("sends a draft with its project", async () => {
   await hub.draft("1", "Recipes", "fix the menu");
   expect(got).toBe(
     'POST /api/door/drafts {"id":"1","project":"Recipes","text":"fix the menu"}',
+  );
+  await hub.draft("1", "Recipes", "fix the menu", "Dot");
+  expect(got).toBe(
+    'POST /api/door/drafts {"id":"1","project":"Recipes","text":"fix the menu","source":"Dot"}',
+  );
+  await hub.suggest("buy milk", "Claude Duet");
+  expect(got).toBe(
+    'POST /api/door/suggestions {"text":"buy milk","source":"Claude Duet"}',
   );
 });
 

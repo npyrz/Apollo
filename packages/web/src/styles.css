@@ -1056,14 +1056,6 @@ a.btn {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
-  .tv-switch {
-    appearance: auto;
-    display: inline-block;
-  }
-
-  .tv-switch::before {
-    content: none;
-  }
   .dot,
   .dashboard-light,
   .dashboard-meter::before {

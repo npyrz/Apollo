@@ -11,8 +11,8 @@ A stage is finished only when its "Done when" has been seen to happen on real de
 | 1 | Clean slate | `apollo/1-clean-slate` | Built. Checked on Windows and Linux |
 | 2 | Hub, to-dos and wiki | `apollo/2-hub` | Built. Still to see: a real phone, over Tailscale |
 | 3 | T3 Code | `apollo/3-t3-code` | Built. Reading and starting have run against the real T3 Code. A Windows PC and a Mac have been connected at once. Still to see: a real answer, and an agent started on the Mac |
-| 4 | Dashboard and TV | `apollo/4-tv` | Browser dashboard and optional TV feed built. Cards verified on a Roku. Phone-to-TV updates, switching back to news and arranging the widgets still need an on-device check |
-| 5 | Cloud assistants: Dot and Duet | | Planned |
+| 4 | Dashboard and TV | `apollo/4-tv` | Built. Today and Agents have been seen on a Roku, which now runs the TV app with the new widgets. Still to see there: arranging them, the two for Claude Duet and Dot, and a to-do ticked on the phone |
+| 5 | Cloud assistants: Dot and Duet | `apollo/5-cloud-assistants` | Built. On a real hub, Duet has read the list through the real link, and Dot through the tunnel. Each has suggested a to-do and drafted a prompt on a scratch hub. Still to see: those two on a real hub |
 | 6 | Alexa | `apollo/6-alexa` | Built: today's list, adding to-dos, drafting prompts, and lights. A real Echo has read the list. Still to see there: adding a to-do, drafting a prompt, and changing a light by voice. Asking about agents isn't built |
 | 7 | Extras | | Planned |
 
@@ -66,18 +66,66 @@ A companion on your desktop, the Agents page, "Needs you", and the Map.
 Apollo recreates the CleanYourRoku dashboard in a signed-in browser view. Its
 optional relay connection supplies existing feeds, alongside live to-dos and
 agent status from Apollo. The Roku keeps its native dashboard as the default.
-A separate read-only listener can supply Apollo's two cards over HTTP. If that
+A separate read-only listener can supply Apollo's own cards over HTTP. If that
 connection goes away, the Roku displays its original cards.
+
+The System page arranges the TV: seven boxes, and eleven widgets to choose from.
+There's no switch for Apollo's own. Taking a widget off does the same, and what
+it shows is then no longer sent. Claude Duet and Dot have one each, for what
+waits for you from that assistant and its to-dos on today's list.
 
 **Done when:** ticking a to-do on your phone updates the TV within a minute. Stopping the hub leaves the rest of the dashboard working.
 
 ### 5. Cloud assistants
 
-For background assistants that live in someone else's cloud, first OpenAI's Dot and Anthropic's Duet. The same front door as Alexa, with a second path. It has two tools, read today's list and suggest a to-do.
+For assistants that live in someone else's cloud: Anthropic's Claude Duet and OpenAI's Dot. Neither has a way to be sent a message, so they come and fetch. The front door gives them an MCP server, which is how both use outside tools.
 
-Whether each of them can use a private server like this isn't confirmed. So the first step is a throwaway server with one harmless, read-only tool.
+They can read today's list, suggest a to-do, list your projects and draft a prompt. By rules 2 and 3, a suggestion waits for you to accept it, and a draft waits for **Start**.
 
-**Done when:** a suggestion lands in "Needs you". A scan from outside finds only the paths it's meant to have.
+| | Duet | Dot |
+|---|---|---|
+| How it gets in | The public address, at `/mcp` | [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels), which calls out from your computer. Nothing is public |
+| How it's let in | A key in the `Authorization` header | Your OpenAI account holds the tunnel |
+
+Dot can't use the public address. ChatGPT offers OAuth or no sign-in for a server like this, with no way to send a key, and Apollo won't have a public address without a sign-in.
+
+**Tried first with a throwaway server, on 17 December 2026.** It held made-up text and two tools, one that reads and one that writes. The plan asked for only the first. The second was added to see whether either assistant stops to ask before it writes. Neither did, so Apollo's own buttons are what stands between a suggestion and your list.
+
+| Check | Result |
+|---|---|
+| Claude accepts a server that keeps no session and answers in plain JSON | Pass |
+| Claude sends the key as `Authorization: Bearer` | Pass. It finds out by itself that a key is needed |
+| Duet, in its own app, calls both tools | Pass, on Claude Pro |
+| A request with no key or a wrong one is refused | Pass |
+| Dot calls both tools at a public address with no sign-in | Pass, on ChatGPT Plus. Only to learn how it behaves, and taken down straight after |
+| Dot calls both tools through a tunnel | Pass, on ChatGPT Plus, with `tunnel-client` 0.0.23 |
+
+**Then with the real thing, the same day.** A scratch hub and the real front door, again with made-up data. A stand-in took the link's place at the public address.
+
+| Check | Result |
+|---|---|
+| Duet and Dot each read today's list and list the projects | Pass |
+| A suggestion from each lands in "Needs you", with its name on it. **Add to today** put Dot's on the list, marked as from Dot. **Dismiss** removed Duet's | Pass |
+| A prompt drafted by each waits for **Start**, and no job begins | Pass |
+| From outside, `/mcp` refuses a missing key, a wrong one and the front door's own. Every other path gets a 404 | Pass |
+| Claude's key opens nothing on the hub. The front door's key opens only `/api/door/` | Pass |
+
+**Then on a real hub, the same day.** The real link served both paths under its old address. From outside, `/mcp` refused a missing key and a wrong one, and every path but the two gave a 404. Duet and Dot each read the real list.
+
+Four things this taught:
+
+- Both first ask for a newer version of MCP, then settle for `2025-11-25`. Duet can also call a tool without introducing itself again, so the server can't count on remembering anyone.
+- Strangers' scanners found the public address within minutes. They asked for things like `/.env`, and got a 404.
+- A tunnel that starts before the front door gives up for good, but keeps running, so nothing restarts it. Turning off its OAuth discovery fixes that.
+- Windows refused to set up a task for another account without its password, even for an administrator. The tunnel runs as LOCAL SERVICE, which has none.
+
+OpenAI's help pages list these servers for its business plans only, so Dot may stop working on a personal plan.
+
+**Done when:**
+
+- A suggestion from Duet and one from Dot land in "Needs you". Accepting one adds the to-do, marked with who suggested it.
+- Both can read today's list, and a prompt either of them drafts waits for **Start**.
+- A scan from outside finds only the paths it's meant to have.
 
 ### 6. Alexa
 

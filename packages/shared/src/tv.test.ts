@@ -4,6 +4,7 @@ import { isTvLayout, usualTvLayout } from "./tv.js";
 it("accepts seven known widgets, each once, with empty boxes", () => {
   expect(isTvLayout(usualTvLayout)).toBe(true);
   expect(isTvLayout(["news", "", "tech", "", "", "stocks", "bets"])).toBe(true);
+  expect(isTvLayout(["duet", "dot", "", "", "", "", ""])).toBe(true);
   expect(isTvLayout(Array(7).fill(""))).toBe(true);
 });
 

@@ -9,6 +9,8 @@ export const tvWidgets = [
   "bets",
   "news",
   "tech",
+  "duet",
+  "dot",
 ] as const;
 
 export type TvWidget = (typeof tvWidgets)[number];

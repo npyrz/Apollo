@@ -24,6 +24,14 @@ It's early and hasn't had a security audit. These are the limits it's built arou
 - The hub can only ask it to start an agent in a project you listed, or to answer an open question. It checks every request itself.
 - What you type reaches T3 Code through its input, never as part of a command line.
 
+**The TV feed**
+
+- It's optional, off until you run it, and separate from the hub. It can read Apollo's data and change none of it.
+- It answers only the Roku's address, with the TV's key, and only with what the dashboard draws.
+- It goes over your home network unencrypted, because a Roku can't join a private one. Someone on that network could read it, and the key.
+- So only what has a widget on the TV is sent. Take a widget off in **Arrange** and its words stop leaving the hub's computer. A drafted prompt is never sent, only the name of its project.
+- Anyone in the room can read the TV. Duet and Dot write about your day, so think about who that is before you give them a widget.
+
 **VMs**
 
 - The hub asks each vm-it address you add whether it's up, every few seconds while a page that shows it is open. It sends no password or key, and keeps none.
@@ -31,11 +39,15 @@ It's early and hasn't had a security audit. These are the limits it's built arou
 **The front door**
 
 - It's optional, and nothing of Apollo is on the public internet without it. It has no key until you make one.
-- It answers one path, and only if Amazon signed the request in the last few minutes, for your skill and your Amazon account.
-- Its key can read the words of today's unfinished to-dos, add one, list the names of your projects, save a draft for an agent, and change the lights (unless locked). It can't change or delete a to-do, see your agents, see, start or discard a draft, change the lights lock, or read any lights settings. `npm run door-key -- off` cancels it at once.
-- Anyone who can talk to your Echo can do those things. A draft does nothing until you press Start, so read one marked "from Alexa" before you do.
-- What you say is kept out of its log. Amazon keeps its own voice history, which you can delete in the Alexa app.
-- It runs on the hub's computer, so run it as an account that can't open your files. If it were broken into, it could still connect to other programs listening on that computer.
+- It has two public paths. `/alexa` answers only if Amazon signed the request in the last few minutes, for your skill and your Amazon account. `/mcp` answers only to the key you gave Claude, and to nobody until you make one.
+- OpenAI's Dot has no public path. It comes through OpenAI's tunnel, which calls out from your computer to a listener that asks for no key. That listener is off until you set `tunnel_port`. It can't be reached from another computer, and refuses web pages and any public name. Any program running on that computer could use it.
+- Its key for the hub can read the words of today's unfinished to-dos, add one, list the names of your projects, save a suggestion or a draft, and change the lights (unless locked). It can't change or delete a to-do, accept a suggestion, see your agents, see, start or discard a draft, change the lights lock, or read any lights settings. `npm run door-key -- off` cancels it at once, for all three.
+- Anyone who can talk to your Echo can add a to-do, hear the list, save a draft and change the lights. Duet and Dot can hear the list and save a draft too, but a to-do from them is only a suggestion until you accept it, and they have no way to ask for the lights.
+- A draft does nothing until you press Start, so read it before you do. Duet and Dot also read things like web pages, and words in those can change what they write.
+- What you say, and what an assistant reads or sends, is kept out of its log. Amazon, Anthropic and OpenAI each keep their own history, which you manage in your account there.
+- Claude's key is in `front-door.toml` and in your Claude account. `npm run door-key -- mcp-key` replaces it and `-- mcp-key-off` removes it, once you restart the front door.
+- It runs on the hub's computer, so run it, the link and the tunnel under accounts that can't open your files. If one were broken into, it could still connect to other programs listening on that computer.
+- The tunnel is OpenAI's own program, and needs an OpenAI key. Give that key access to tunnels and nothing else, so a thief couldn't spend your money with it.
 
 **Lights**
 

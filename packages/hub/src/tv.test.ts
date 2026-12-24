@@ -2,8 +2,10 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { usualTvLayout } from "@apollo-hub/shared";
 import { expect, it } from "vitest";
+import { openDb } from "./db.js";
 import { testHub } from "./testing.js";
 import { buildTvServer } from "./tv.js";
+import { tvLayout } from "./tv-settings.js";
 
 const key = "apollo_tv_" + "a".repeat(43);
 const headers = { authorization: `Bearer ${key}` };
@@ -97,39 +99,164 @@ it("reads current to-dos and connected agent counts without private thread detai
   }
 });
 
-it("lets signed-in users restore the news and remembers the choice after restart", async () => {
+it("shows the TV what each assistant sent, and keeps its prompts off it", async () => {
   const t = await testHub();
   const file = join(t.config.home, "apollo.db");
-  let app = buildTvServer(file, "127.0.0.1", key);
-  const read = () => app.inject({ url: "/dashboard", headers });
-  const change = (enabled: boolean, cookie = t.cookie()) =>
-    t.call("PUT", "/api/system/tv", { enabled }, { cookie });
+  const app = buildTvServer(
+    file,
+    "127.0.0.1",
+    key,
+    () => new Date(t.clock.time),
+  );
+  const read = async () =>
+    (await app.inject({ url: "/dashboard", headers })).json();
+  const arrange = (layout: string[]) =>
+    t.call("PUT", "/api/system/tv/layout", { layout });
   try {
-    expect((await read()).json()).toHaveProperty("todos");
-    expect((await change(false, "")).status).toBe(401);
     await t.signIn();
-    expect((await t.call("GET", "/api/system")).body.tvCardsEnabled).toBe(true);
-    expect(
-      (await t.call("PUT", "/api/system/tv", { enabled: "false" })).status,
-    ).toBe(400);
-    expect((await change(false)).body).toEqual({ enabled: false });
-    // Only the arrangement. The Roku shows news where the two cards were.
-    expect((await read()).json()).toEqual({ layout: usualTvLayout });
-    expect((await app.inject("/dashboard")).statusCode).toBe(401);
-    expect((await t.call("GET", "/api/state")).status).toBe(200);
-
-    await app.close();
-    await t.restart();
-    app = buildTvServer(file, "127.0.0.1", key);
-    expect((await t.call("GET", "/api/system")).body.tvCardsEnabled).toBe(
-      false,
+    const db = new DatabaseSync(file);
+    const suggest = db.prepare(
+      "INSERT INTO suggestions (id, text, source, created_at) VALUES (?, ?, ?, '')",
     );
-    // Only the arrangement. The Roku shows news where the two cards were.
-    expect((await read()).json()).toEqual({ layout: usualTvLayout });
-    expect((await change(true)).body).toEqual({ enabled: true });
-    expect((await read()).json()).toHaveProperty("todos");
+    suggest.run("1", "water the plants", "Claude Duet");
+    suggest.run("2", "book a table", "Claude Duet");
+    suggest.run("3", "call the bank", "Dot");
+    const draft = db.prepare(
+      "INSERT INTO drafts (id, project, text, source, created_at) VALUES (?, ?, ?, ?, '')",
+    );
+    draft.run("4", "Recipes", "Private prompt", "Claude Duet");
+    draft.run("5", "Recipes", "Private prompt", "Alexa");
+    db.close();
+    expect(await read()).not.toHaveProperty("duet");
+
+    expect((await t.call("POST", "/api/suggestions/1/accept")).status).toBe(
+      200,
+    );
+    await arrange(["duet", "", "today", "dot", "agents", "", ""]);
+    const shown = await read();
+    expect(shown).toHaveProperty("todos.open", 1);
+    expect(shown.duet).toEqual({
+      waiting: 2,
+      items: [
+        { text: "book a table", note: "Waiting for you", waiting: true },
+        {
+          text: "A prompt for Recipes",
+          note: "Waiting for Start",
+          waiting: true,
+        },
+        { text: "water the plants", note: "On today's list", waiting: false },
+      ],
+    });
+    expect(shown.dot).toEqual({
+      waiting: 1,
+      items: [
+        { text: "call the bank", note: "Waiting for you", waiting: true },
+      ],
+    });
+    expect(JSON.stringify(shown)).not.toContain("Private prompt");
+
+    const [todo] = (await t.call("GET", "/api/state")).body.todos;
+    await t.call("PATCH", `/api/todos/${todo.id}`, { done: true });
+    expect((await read()).duet.items[2]).toMatchObject({ note: "Done" });
   } finally {
     await app.close();
+    await t.remove();
+  }
+});
+
+it("sends nothing that isn't on the TV", async () => {
+  const t = await testHub();
+  const app = buildTvServer(join(t.config.home, "apollo.db"), "127.0.0.1", key);
+  const sent = async (layout: string[]) => {
+    await t.call("PUT", "/api/system/tv/layout", { layout });
+    const reply = (await app.inject({ url: "/dashboard", headers })).json();
+    return Object.keys(reply).sort();
+  };
+  try {
+    await t.signIn();
+    const rest = ["weather", "ai", "scores", "stocks", "bets"];
+    expect(await sent([...rest, "news", "tech"])).toEqual(["layout"]);
+    expect(await sent([...rest, "dot", ""])).toEqual(["dot", "layout"]);
+    // The Roku turns down a reply with only one of these two.
+    for (const one of ["today", "agents"])
+      expect(await sent([...rest, one, ""])).toEqual([
+        "agents",
+        "layout",
+        "todos",
+      ]);
+  } finally {
+    await app.close();
+    await t.remove();
+  }
+});
+
+it("keeps the to-dos' words back when only the agents are on the TV", async () => {
+  const t = await testHub();
+  const app = buildTvServer(
+    join(t.config.home, "apollo.db"),
+    "127.0.0.1",
+    key,
+    () => new Date(t.clock.time),
+  );
+  const items = async (one: string) => {
+    await t.call("PUT", "/api/system/tv/layout", {
+      layout: [one, "", "", "", "", "", ""],
+    });
+    const reply = await app.inject({ url: "/dashboard", headers });
+    return reply.json().todos.items;
+  };
+  try {
+    await t.signIn();
+    await t.call("POST", "/api/command", { text: "water the plants" });
+    expect(await items("today")).toEqual(["water the plants"]);
+    expect(await items("agents")).toEqual([]);
+  } finally {
+    await app.close();
+    await t.remove();
+  }
+});
+
+it("keeps to-dos off a TV whose old switch was off", async () => {
+  const t = await testHub();
+  const file = join(t.config.home, "old.db");
+  const after = (cards: string, layout?: string[]) => {
+    let db = openDb(file);
+    db.exec("DELETE FROM settings; PRAGMA user_version = 4");
+    const set = db.prepare("INSERT INTO settings (name, value) VALUES (?, ?)");
+    set.run("tv_cards_enabled", cards);
+    if (layout) set.run("tv_layout", JSON.stringify(layout));
+    db.close();
+    db = openDb(file);
+    const left = db.prepare("SELECT name FROM settings").all();
+    const now = tvLayout(db);
+    db.close();
+    expect(left).not.toContainEqual({ name: "tv_cards_enabled" });
+    return now;
+  };
+  const mine = ["news", "today", "", "agents", "ai", "bets", "dot"];
+  try {
+    expect(after("on")).toEqual(usualTvLayout);
+    expect(after("on", mine)).toEqual(mine);
+    expect(after("off")).toEqual([
+      "weather",
+      "ai",
+      "scores",
+      "news",
+      "tech",
+      "stocks",
+      "bets",
+    ]);
+    // News is on it already, and can't be there twice.
+    expect(after("off", mine)).toEqual([
+      "news",
+      "",
+      "",
+      "tech",
+      "ai",
+      "bets",
+      "dot",
+    ]);
+  } finally {
     await t.remove();
   }
 });
@@ -159,10 +286,6 @@ it("sends the TV the arrangement a signed-in user saved", async () => {
     expect((await save({ layout })).body).toEqual({ layout });
     expect(await onTv()).toEqual(layout);
     expect((await t.call("GET", "/api/system")).body.tvLayout).toEqual(layout);
-
-    // It still reaches the TV with the to-do and agent cards off.
-    await t.call("PUT", "/api/system/tv", { enabled: false });
-    expect(await onTv()).toEqual(layout);
 
     // A row this version can't read is as good as none.
     const db = new DatabaseSync(file);
